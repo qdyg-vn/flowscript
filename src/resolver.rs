@@ -1,7 +1,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
-use crate::error_handler::{ErrorHandler, SemanticError, SemanticErrorType, TypeError, TypeErrorType};
-use crate::node::{Node, ResolvedNode, AST, ConditionBranch};
+use crate::error_handler::{Error, ErrorHandler, SemanticError, SemanticErrorType, TypeError, TypeErrorType};
+use crate::node::{Node, ResolvedNode, AST, ConditionBranch, TypeExpression};
 use crate::symbol_table::{SymbolTable, SymbolType};
 use crate::value::Kind;
 
@@ -53,7 +53,7 @@ impl Resolver {
                     let errors_length = self.error_handler.errors.len();
                     for parameter in parameters {
                         let Node::Assignment(_, kind_name) = parameter else { unreachable!() };
-                        match self.get_kind(kind_name) {
+                        match self.get_kind(kind_name.clone()) {
                             Ok(kind) => parameters_kind.push(kind),
                             Err(error) => self.error_handler.push_error(error),
                         }
@@ -61,7 +61,7 @@ impl Resolver {
                     if self.error_handler.errors.len() > errors_length {
                         continue
                     }
-                    let result = match self.get_kind(result_kind_name) {
+                    let result = match self.get_kind(result_kind_name.clone()) {
                         Ok(kind) => kind,
                         Err(error) => { self.error_handler.push_error(error); continue },
                     };
@@ -84,7 +84,7 @@ impl Resolver {
                         match field_kind_indices.entry(name.clone()) {
                             Entry::Vacant(entry) => {
                                 entry.insert(field_kinds.len() as u8);
-                                match self.get_kind(kind_name) {
+                                match self.get_kind(kind_name.clone()) {
                                     Ok(kind) => field_kinds.push(kind),
                                     Err(error) => self.error_handler.push_error(error),
                                 }
@@ -157,7 +157,7 @@ impl Resolver {
                 }
             },
             Node::Assignment(name, kind_name) => {
-                let kind = match self.get_kind(&kind_name) {
+                let kind = match self.get_kind(kind_name) {
                     Ok(kind) => kind,
                     Err(error) => { self.error_handler.push_error(error); return; }
                 };
@@ -184,7 +184,7 @@ impl Resolver {
                 let mut parameters_kind = Vec::with_capacity(parameters.len());
                 for parameter in parameters {
                     let Node::Assignment(name, kind_name) = parameter else { unreachable!() };
-                    let kind = match self.get_kind(&kind_name) {
+                    let kind = match self.get_kind(kind_name) {
                         Ok(kind) => kind,
                         Err(error) => { self.error_handler.push_error(error); return; }
                     };
@@ -203,7 +203,7 @@ impl Resolver {
                 self.symbol_table.pop_scope();
                 let Ok(SymbolType::Function(function_id)) = self.symbol_table.resolve(&operator) else { return; };
                 let function = self.symbol_table.find_function(function_id, parameters_kind).unwrap();
-                let result = match self.get_kind(&result_kind_name) {
+                let result = match self.get_kind(result_kind_name) {
                     Ok(kind) => kind,
                     Err(error) => { self.error_handler.push_error(error); return; },
                 };
@@ -276,18 +276,38 @@ impl Resolver {
         }
     }
 
-    fn get_kind(&self, kind: &str) -> Result<Kind, TypeError> {
+    fn get_kind(&mut self, kind: TypeExpression) -> Result<Kind, Error> {
         match kind {
+            TypeExpression::Primitive(name) => self.get_primitive_kind(&name),
+            TypeExpression::Generic { name, arguments } => self.get_generic_kind(name, arguments),
+        }
+    }
+
+    fn get_primitive_kind(&self, name: &str) -> Result<Kind, Error> {
+        match name {
             "nil" => Ok(Kind::Nil),
             "boolean" => Ok(Kind::Boolean),
             "integer" => Ok(Kind::Integer),
             "float" => Ok(Kind::Float),
             "string" => Ok(Kind::String),
-            "array" => Ok(Kind::Array),
             struct_name => match self.symbol_table.resolve_type(struct_name) {
                 Ok(SymbolType::Structure(index)) => Ok(Kind::Struct(index)),
-                _ => Err(TypeError { kind: TypeErrorType::InvalidTypeError(kind.to_string()) })
+                _ => Err(TypeError { kind: TypeErrorType::InvalidTypeError(name.to_string()) }.into()),
             }
+        }
+    }
+
+    fn get_generic_kind(&mut self, name: String, arguments: Vec<TypeExpression>) -> Result<Kind, Error> {
+        match name.as_str() {
+            "array" => {
+                if arguments.len() != 1 {
+                    return Err(SemanticError { kind: SemanticErrorType::GenericArityMismatch { name, expected_arity: 1, found_arity: arguments.len() } }.into() );
+                }
+                let arguments_kind = arguments.into_iter().map(|argument| self.get_kind(argument)).collect::<Result<_, _>>()?;
+                let index = self.symbol_table.add_generic_type(arguments_kind) as u16;
+                Ok(Kind::Array(index))
+            },
+            _ => Err(TypeError { kind: TypeErrorType::InvalidTypeError(name) }.into())
         }
     }
 }

@@ -1,6 +1,6 @@
 use std::{fmt, process::exit};
 use crate::token::Token;
-use crate::value::{Kind, Value};
+use crate::value::{Kind, Tag, Value};
 
 #[derive(Default)]
 pub struct ErrorHandler {
@@ -211,7 +211,7 @@ impl fmt::Display for SyntaxErrorType {
             Self::MissingLeftBrace => write!(formatter, "Behind condition needs a left brace!"),
             Self::NoStationBeforePipeline => write!(formatter, "There is no station before pipeline!"),
             Self::NoStationAfterPipeline => write!(formatter, "There is no station after pipeline!"),
-            Self::MissingTypeIdentity => write!(formatter, "Missing kind in declaration"),
+            Self::MissingTypeIdentity => write!(formatter, "Missing type in declaration"),
             Self::MissingCondition => write!(formatter, "The conditional expression is empty!"),
             Self::MissingRightParen => write!(formatter, "Behind function arguments needs a right paren!"),
             Self::MissingEndKeyword => write!(formatter, "Missing 'end' after function body!"),
@@ -251,6 +251,7 @@ impl fmt::Display for SemanticError {
             SemanticErrorType::DuplicateStructDefinition => 7,
             SemanticErrorType::NoFieldFound { .. } => 8,
             SemanticErrorType::MissingField { .. } => 9,
+            SemanticErrorType::GenericArityMismatch { .. } => 10,
         };
         writeln!(formatter, "\x1b[31;1m[Error FSCC5{:0>3}]\x1b[0m {}", code, self.kind)
     }
@@ -273,6 +274,11 @@ pub enum SemanticErrorType {
         struct_name: String,
         field_name: String,
     },
+    GenericArityMismatch {
+        name: String,
+        expected_arity: usize,
+        found_arity: usize,
+    },
 }
 
 impl fmt::Display for SemanticErrorType {
@@ -287,6 +293,7 @@ impl fmt::Display for SemanticErrorType {
             Self::DuplicateStructDefinition => write!(formatter, "Duplicate definition of struct"),
             Self::NoFieldFound { struct_name: structure, field_name: field } => write!(formatter, "Struct {} has no field named: {}", structure, field),
             Self::MissingField { struct_name: structure, field_name: field } => write!(formatter, "Struct {} missing field {}", structure, field),
+            Self::GenericArityMismatch { name, expected_arity, found_arity } => write!(formatter, "{} takes {} generic argument but {} generic arguments were supplied", name, expected_arity, found_arity),
         }
     }
 }
@@ -348,6 +355,7 @@ impl fmt::Display for TypeError {
             TypeErrorType::NoFunctionFound(_) => 8,
             TypeErrorType::NotAStruct(_) => 9,
             TypeErrorType::InvalidTypeError(_) => 10,
+            TypeErrorType::TagMismatch { .. } => 11,
         };
         writeln!(formatter, "\x1b[31;1m[Error FSCC8{:0>3}]\x1b[0m {}", code, self.kind)
     }
@@ -375,6 +383,10 @@ pub enum TypeErrorType {
     NoFunctionFound(Vec<Kind>),
     NotAStruct(String),
     InvalidTypeError(String),
+    TagMismatch {
+        expected_tag: Tag,
+        found_tag: Tag,
+    },
 }
 
 impl fmt::Display for TypeErrorType {
@@ -389,6 +401,7 @@ impl fmt::Display for TypeErrorType {
             Self::NoFunctionFound(arguments) => write!(formatter, "No function found that matches the given arguments kind: {:?}", arguments),
             Self::NotAStruct(name) => write!(formatter, "{} is not a struct", name),
             Self::InvalidTypeError(identifier) => write!(formatter, "{} is not a valid type", identifier),
+            Self::TagMismatch { found_tag, expected_tag } => write!(formatter, "Expected {} found {}", found_tag, expected_tag),
         }
     }
 }

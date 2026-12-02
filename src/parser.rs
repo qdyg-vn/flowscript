@@ -1,5 +1,5 @@
 use crate::error_handler::{Error, SemanticError, SemanticErrorType, SyntaxError, SyntaxErrorType};
-use crate::node::{ConditionBranch, Node};
+use crate::node::{ConditionBranch, Node, TypeExpression};
 use crate::lexer::Lexer;
 use crate::token::{Token, TokenType};
 use crate::value::{LightValue, Value};
@@ -214,11 +214,30 @@ impl<'source_code> Parser<'source_code> {
             Some(Err(error)) => { errors.push(error); return None }
             None => { self.error_pusher(self.last_index(), SyntaxErrorType::MissingTypeIdentity, errors); return None },
         };
-        if let TokenType::Identifier(kind) = token.kind {
-            return Some(Node::Assignment(name, kind))
+        let TokenType::Identifier(kind_name) = token.kind else {
+            self.error_pusher(token.start, SyntaxErrorType::InvalidTypeError, errors);
+            return None
+        };
+        Some(Node::Assignment(name, self.parse_type_expression(kind_name, errors)?))
+    }
+
+    fn parse_type_expression(&mut self, name: String, errors: &mut Vec<Error>) -> Option<TypeExpression> {
+        match self.peek() {
+            Some(Ok(Token { kind: TokenType::LeftBracket, .. })) => { self.advance(1); },
+            Some(Err(error)) => { errors.push(error); return Some(TypeExpression::Primitive(name)) },
+            Some(Ok(_)) | None => return Some(TypeExpression::Primitive(name)),
         }
-        self.error_pusher(token.start, SyntaxErrorType::InvalidTypeError, errors);
-        None
+        let mut arguments = Vec::new();
+        loop {
+            match self.advance(1) {
+                Some(Ok(Token { kind: TokenType::RightBracket, .. })) => break,
+                Some(Ok(Token { kind: TokenType::Identifier(argument), .. })) => arguments.push(self.parse_type_expression(argument, errors)?),
+                Some(Ok(argument)) => self.error_pusher(self.last_index(), SyntaxErrorType::ExpectedIdentifier(argument), errors),
+                Some(Err(error)) => errors.push(error),
+                None => { self.error_pusher(self.last_index(), SyntaxErrorType::MissingRightBracket, errors); return None },
+            }
+        }
+        Some(TypeExpression::Generic { name, arguments })
     }
 
     fn parse_define_function(&mut self, start: usize, errors: &mut Vec<Error>) -> Option<Node> {
@@ -254,14 +273,16 @@ impl<'source_code> Parser<'source_code> {
                 None => { self.error_pusher(self.last_index(), SyntaxErrorType::MissingTypeIdentity, errors); return None }
             }
         };
-        let mut result_kind_name = String::from("nil");
+        let mut result_kind_name = TypeExpression::Primitive("nil".to_string());
         if let Some(Ok(Token { kind, .. })) = self.peek() && kind == TokenType::Colon {
             self.advance(1);
             match self.peek() {
-                Some(Ok(Token { kind: TokenType::Identifier(kind), .. })) => {
-                    result_kind_name = kind;
+                Some(Ok(Token { kind: TokenType::Identifier(kind_name), .. })) => {
+                    if let Some(kind) = self.parse_type_expression(kind_name, errors) {
+                        result_kind_name = kind;
+                    };
                     self.advance(1);
-                },
+                }
                 Some(Ok(_)) => { self.error_pusher(self.last_index(), SyntaxErrorType::InvalidTypeError, errors) },
                 Some(Err(error)) => { errors.push(error) },
                 None => { self.error_pusher(self.last_index(), SyntaxErrorType::InvalidTypeError, errors); return None },

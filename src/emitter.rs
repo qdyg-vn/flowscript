@@ -59,7 +59,7 @@ impl Emitter {
                 self.emit_single_node(*value, chunk);
                 chunk.instructions.push(Instruction::Return)
             },
-            TypedNode::Array(elements) => {
+            TypedNode::Array(elements, _) => {
                 let count = elements.len() as u32;
                 self.create_chunk(elements, chunk);
                 chunk.instructions.push(Instruction::Array(count))

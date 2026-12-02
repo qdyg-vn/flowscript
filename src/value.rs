@@ -10,7 +10,7 @@ pub const INDEX_SIZE: usize = 4;
 pub const NIL_SIZE: usize = 0;
 
 #[repr(u8)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum Tag {
     Nil,
     Boolean,
@@ -37,6 +37,30 @@ impl Tag {
     pub const ARRAY_POINTER: u8 = Self::ArrayPointer as u8;
     pub const STRUCT: u8 = Self::Struct as u8;
     pub const STRUCT_POINTER: u8 = Self::StructPointer as u8;
+    pub fn to_kind(&self) -> Kind {
+        match self {
+            Tag::Nil => Kind::Nil,
+            Tag::Boolean => Kind::Boolean,
+            Tag::Integer => Kind::Integer,
+            Tag::Float => Kind::Float,
+            Tag::String => Kind::String,
+            _ => unreachable!()
+        }
+    }
+}
+
+impl fmt::Display for Tag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Boolean => write!(f, "boolean"),
+            Self::Float => write!(f, "float"),
+            Self::Integer => write!(f, "integer"),
+            Self::String => write!(f, "string"),
+            Self::Nil => write!(f, "nil"),
+            Self::Array => write!(f, "array"),
+            _ => unreachable!()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
@@ -45,7 +69,7 @@ pub enum Kind {
     Float,
     Integer,
     String,
-    Array,
+    Array(u16),
     Struct(u16),
     Nil,
     Undefined,
@@ -58,7 +82,7 @@ impl Kind {
             Self::Float => Tag::FLOAT,
             Self::Integer => Tag::INTEGER,
             Self::String => Tag::STRING,
-            Self::Array => Tag::ARRAY,
+            Self::Array(_) => Tag::ARRAY,
             Self::Struct(_) => Tag::STRUCT,
             Self::Nil => Tag::NIL,
             Self::Undefined => unreachable!(),
@@ -71,8 +95,21 @@ impl Kind {
             Self::Float => LightValue::FLOAT_SIZE as u16,
             Self::Integer => LightValue::INTEGER_SIZE as u16,
             Self::String => LightValue::STRING_POINTER_SIZE as u16,
-            Self::Array => LightValue::ARRAY_POINTER_SIZE as u16,
+            Self::Array(_) => LightValue::ARRAY_POINTER_SIZE as u16,
             Self::Struct(_) => LightValue::STRUCT_POINTER_SIZE as u16,
+            _ => unreachable!(),
+        }
+    }
+
+    pub fn to_tag(&self) -> Tag {
+        match self {
+            Kind::Boolean => Tag::Boolean,
+            Kind::Float => Tag::Float,
+            Kind::Integer => Tag::Integer,
+            Kind::String => Tag::String,
+            Kind::Array(_) => Tag::Array,
+            Kind::Struct(_) => Tag::Struct,
+            Kind::Nil => Tag::Nil,
             _ => unreachable!(),
         }
     }
@@ -85,9 +122,8 @@ impl fmt::Display for Kind {
             Self::Float => write!(f, "float"),
             Self::Integer => write!(f, "integer"),
             Self::String => write!(f, "string"),
-            Self::Array => write!(f, "array"),
             Self::Nil => write!(f, "nil"),
-            _ => unreachable!()
+            something_else => write!(f, "{:?}", something_else)
         }
     }
 }

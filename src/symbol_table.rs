@@ -53,6 +53,7 @@ pub struct SymbolTable {
     pub all_variable: Vec<Kind>,
     functions: HashMap<FunctionSignature, Function>,
     structures: Vec<Structure>,
+    pub generic_type: HashMap<Vec<Kind>, usize>,
     pub pipeline: Vec<RelativeReference>,
 }
 
@@ -226,6 +227,17 @@ impl SymbolTable {
         match self.functions.get(&function) {
             Some(function_index) => Ok(*function_index),
             None => Err(TypeError { kind: TypeErrorType::NoFunctionFound(parameters_kind) }),
+        }
+    }
+    
+    pub fn add_generic_type(&mut self, arguments: Vec<Kind>) -> usize {
+        let index = self.generic_type.len();
+        match self.generic_type.entry(arguments) {
+            Entry::Vacant(entry) => {
+                entry.insert(index);
+                index
+            }
+            Entry::Occupied(entry) => *entry.get()
         }
     }
     

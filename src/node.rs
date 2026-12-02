@@ -6,6 +6,15 @@ pub struct ConditionBranch<N> {
     pub body: Vec<N>
 }
 
+#[derive(Debug, Clone)]
+pub enum TypeExpression {
+    Primitive(String),
+    Generic {
+        name: String,
+        arguments: Vec<TypeExpression>,
+    },
+}
+
 #[derive(Debug)]
 pub enum Node {
     Literal(LightValue),
@@ -18,12 +27,12 @@ pub enum Node {
     RelativeReference(u16, u16),
     Variable(String),
     SoftAssignment(String),
-    Assignment(String, String),
+    Assignment(String, TypeExpression),
     DefineFunction {
         operator: String,
         parameters: Vec<Node>,
         body: Vec<Node>,
-        result_kind_name: String,
+        result_kind_name: TypeExpression,
     },
     Condition {
         branches: Vec<ConditionBranch<Node>>,
@@ -117,7 +126,7 @@ pub enum TypedNode {
         final_branch: Vec<TypedNode>,
     },
     Return(Box<TypedNode>),
-    Array(Vec<TypedNode>),
+    Array(Vec<TypedNode>, Kind),
     Add(Vec<TypedNode>, Kind, Kind),
     Minus(Vec<TypedNode>, Kind, Kind),
     Multiply(Vec<TypedNode>, Kind, Kind),

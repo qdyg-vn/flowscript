@@ -1,7 +1,7 @@
 use crate::builtins::{get_builtin, Signature};
 use crate::error_handler::{Error, ErrorHandler, TypeError, TypeErrorType};
 use crate::node::{ResolvedNode, TypedAST, TypedNode, AST, ConditionBranch};
-use crate::value::Kind;
+use crate::value::{Kind, Tag};
 use crate::builtins::get_signatures;
 use crate::symbol_table::SymbolTable;
 
@@ -113,7 +113,20 @@ impl TypeChecker {
                 }
                 Ok(TypedNode::Return(Box::new(value)))
             },
-            ResolvedNode::Array(elements) => Ok(TypedNode::Array(elements.iter().map(|element| self.check(element, typed_stations, expected_return_kind)).collect::<Result<Vec<TypedNode>, Vec<Error>>>()?)),
+            ResolvedNode::Array(elements) => {
+                let typed_elements = elements.iter().map(|element| self.check(element, typed_stations, expected_return_kind)).collect::<Result<Vec<TypedNode>, Vec<Error>>>()?;
+                let mut expected_element_kind = Kind::Undefined;
+                if let Some(element) = typed_elements.first() {
+                    expected_element_kind = self.find_node_kind(element);
+                }
+                typed_elements.iter().for_each(|element| {
+                    if let element_kind = self.find_node_kind(element) && expected_element_kind != element_kind {
+                        self.error_handler.push_error(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: expected_element_kind, found_kind: element_kind } });
+                    }
+                });
+                let index = self.symbol_table.add_generic_type(vec![expected_element_kind]) as u16;
+                Ok(TypedNode::Array(typed_elements, Kind::Array(index)))
+            },
             ResolvedNode::StructInstantiation { index, field_kind_indices, field_values } => {
                 let typed_field_values: Vec<TypedNode> = field_values.iter().map(|field_value| self.check(field_value, typed_stations, expected_return_kind)).collect::<Result<_, _>>()?;
                 let field_kinds: Vec<Kind> = typed_field_values.iter().map(|argument| self.find_node_kind(argument)).collect();
@@ -159,7 +172,8 @@ impl TypeChecker {
                 let function = get_builtin(function_index);
                 signature_errors.push(TypeError{ kind: TypeErrorType::ArityMismatch { function: function.name.to_string(), expected_arity: signature.fixed.len(), found_arity: arguments_kind.len() } }.into());
             } else {
-                let (fixed, variadic) = arguments_kind.split_at(signature.fixed.len());
+                let arguments_tag: Vec<Tag> = arguments_kind.iter().map(|argument| argument.to_tag()).collect();
+                let (fixed, variadic) = arguments_tag.split_at(signature.fixed.len());
                 self.match_fixed_arity_signature(signature.fixed, fixed, &mut signature_errors);
                 if let Some(&parameter_kind) = signature.variadic.first() {
                     self.match_variadic_signature(parameter_kind, variadic, &mut signature_errors);
@@ -169,7 +183,7 @@ impl TypeChecker {
                 }
             }
             if signature_errors.is_empty() {
-                return Ok(signature.result)
+                return Ok(signature.result.to_kind())
             }
             if signature_errors.len() <= mismatch_count {
                 mismatch_count = signature_errors.len();
@@ -179,18 +193,18 @@ impl TypeChecker {
         Err(errors)
     }
 
-    fn match_fixed_arity_signature(&self, parameter_kinds: &[Kind], argument_kinds: &[Kind], signature_errors: &mut Vec<Error>) {
+    fn match_fixed_arity_signature(&self, parameter_kinds: &[Tag], argument_kinds: &[Tag], signature_errors: &mut Vec<Error>) {
         for (&parameter_kind, &argument_kind) in parameter_kinds.iter().zip(argument_kinds) {
             if parameter_kind != argument_kind {
-                signature_errors.push(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: parameter_kind, found_kind: argument_kind } }.into());
+                signature_errors.push(TypeError { kind: TypeErrorType::TagMismatch { expected_tag: parameter_kind, found_tag: argument_kind } }.into());
             }
         }
     }
 
-    fn match_variadic_signature(&self, parameter_kind: Kind, argument_kinds: &[Kind], signature_errors: &mut Vec<Error>) {
+    fn match_variadic_signature(&self, parameter_kind: Tag, argument_kinds: &[Tag], signature_errors: &mut Vec<Error>) {
         for &argument_kind in argument_kinds {
             if parameter_kind != argument_kind {
-                signature_errors.push(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: parameter_kind, found_kind: argument_kind } }.into());
+                signature_errors.push(TypeError { kind: TypeErrorType::TagMismatch { expected_tag: parameter_kind, found_tag: argument_kind } }.into());
             }
         }
     }
@@ -207,7 +221,7 @@ impl TypeChecker {
             | TypedNode::LessThan(_, _, result) | TypedNode::GreaterThan(_, _, result)
             | TypedNode::LessThanOrEqual(_, _, result) | TypedNode::GreaterThanOrEqual(_, _, result)
             | TypedNode::NotEqual(_, _, result) => *result,
-            TypedNode::Array(_) => Kind::Array,
+            TypedNode::Array(_, kind) => *kind,
             TypedNode::StructInstantiation { structure, .. } => *structure,
             TypedNode::FieldAccess { field_kind, .. } => *field_kind,
             _ => {todo!("Currently under development")}
@@ -219,7 +233,7 @@ impl TypeChecker {
         if arguments.is_empty() { return; }
         let kind = self.find_node_kind(&arguments[0]);
         let function = get_builtin(*index);
-        if !function.have_instruction || matches!(kind, Kind::String | Kind::Array) { return; }
+        if !function.have_instruction || matches!(kind, Kind::String | Kind::Array(_)) { return; }
         match function.name {
             "+" => { *builtin_function = TypedNode::Add(std::mem::take(arguments), kind, *result) },
             "-" => { *builtin_function = TypedNode::Minus(std::mem::take(arguments), kind, *result) },
