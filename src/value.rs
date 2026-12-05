@@ -73,6 +73,7 @@ pub enum Kind {
     Struct(u16),
     Nil,
     Undefined,
+    Error,
 }
 
 impl Kind {
@@ -85,7 +86,7 @@ impl Kind {
             Self::Array(_) => Tag::ARRAY,
             Self::Struct(_) => Tag::STRUCT,
             Self::Nil => Tag::NIL,
-            Self::Undefined => unreachable!(),
+            _ => unreachable!(),
         }
     }
 
