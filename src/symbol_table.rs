@@ -53,7 +53,8 @@ pub struct SymbolTable {
     pub all_variable: Vec<Kind>,
     functions: HashMap<FunctionSignature, Function>,
     structures: Vec<Structure>,
-    pub generic_type: HashMap<Vec<Kind>, usize>,
+    pub generic_type_indices: HashMap<Vec<Kind>, usize>,
+    pub generic_types: Vec<Vec<Kind>>,
     pub pipeline: Vec<RelativeReference>,
 }
 
@@ -233,10 +234,11 @@ impl SymbolTable {
     }
 
     pub fn add_generic_type(&mut self, arguments: Vec<Kind>) -> usize {
-        let index = self.generic_type.len();
-        match self.generic_type.entry(arguments) {
+        let index = self.generic_types.len();
+        match self.generic_type_indices.entry(arguments.clone()) {
             Entry::Vacant(entry) => {
                 entry.insert(index);
+                self.generic_types.push(arguments);
                 index
             }
             Entry::Occupied(entry) => *entry.get()

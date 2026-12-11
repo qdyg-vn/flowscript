@@ -13,6 +13,9 @@ pub fn length(arguments: Vec<Value>) -> Result<Value, Error> {
 }
 
 pub fn check_push(generic_type: &[Vec<Kind>], arguments: &[Kind]) -> Result<Kind, TypeErrorType> {
+    if arguments.len() < 2 {
+        return Err(TypeErrorType::InsufficientOperands { function: "push".to_string(), min_arity: 2 });
+    }
     let (collection, elements) = arguments.split_first().unwrap();
     let expected_kind = match collection {
         Kind::Array(index) => generic_type[*index as usize][0],

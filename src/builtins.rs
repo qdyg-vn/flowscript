@@ -34,10 +34,13 @@ pub struct Builtin {
 
 impl fmt::Display for Builtin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for signature in self.types {
-            writeln!(f, "fun {}({}", self.name, signature)?;
+        for (index, signature) in self.types.iter().enumerate() {
+            if index > 0 {
+                writeln!(f)?;
+            }
+            write!(f, "fun {}({}", self.name, signature)?;
         }
-        write!(f, "")
+        Ok(())
     }
 }
 

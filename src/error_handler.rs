@@ -375,6 +375,7 @@ impl fmt::Display for TypeError {
             TypeErrorType::InvalidTypeError(_) => 10,
             TypeErrorType::TagMismatch { .. } => 11,
             TypeErrorType::AmbiguousFunctionCall(_) => 12,
+            TypeErrorType::InsufficientOperands { .. } => 13,
         };
         writeln!(formatter, "\x1b[31;1m[Error FSCC8{:0>3}]\x1b[0m {}", code, self.kind)?;
         write!(formatter, "\x1b[38;2;143;255;46m  --> Line: {} Column: {}\n\x1b[0m", self.line, self.column)
@@ -411,6 +412,10 @@ pub enum TypeErrorType {
         found_tag: Tag,
     },
     AmbiguousFunctionCall(u32),
+    InsufficientOperands {
+        function: String,
+        min_arity: usize,
+    },
 }
 
 impl fmt::Display for TypeErrorType {
@@ -423,13 +428,22 @@ impl fmt::Display for TypeErrorType {
             Self::ArityMismatch { function, expected_arity, found_arity } => write!(formatter, "{} expects {} arguments, but got {}", function, expected_arity, found_arity),
             Self::NotAFunction(name) => write!(formatter, "{} is not a function", name),
             Self::NoBuiltinFunctionFound { arguments, function } => {
-                writeln!(formatter, "No function found that matches the given arguments kind: {:?}", arguments)?;
+                write!(formatter, "No function found that matches the given argument kinds: ")?;
+                write!(formatter, "(")?;
+                for (index, element) in arguments.iter().enumerate() {
+                    if index > 0 {
+                        write!(formatter, ", ")?;
+                    }
+                    write!(formatter, "{}", element)?;
+                }
+                writeln!(formatter, ")")?;
                 write!(formatter, "{}", function)
             }
             Self::NotAStruct(name) => write!(formatter, "{} is not a struct", name),
             Self::InvalidTypeError(identifier) => write!(formatter, "{} is not a valid type", identifier),
             Self::TagMismatch { found_tag, expected_tag } => write!(formatter, "Expected {} found {}", expected_tag, found_tag),
             Self::AmbiguousFunctionCall(index) => write!(formatter, "Function {} has ambiguous call", index),
+            Self::InsufficientOperands { function, min_arity } => write!(formatter, "{} requires at least {} operand", function, min_arity),
         }
     }
 }

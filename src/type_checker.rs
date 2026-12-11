@@ -1,8 +1,7 @@
-use crate::builtins::{get_builtin, Signature};
+use crate::builtins::{get_builtin, TypeCheck};
 use crate::error_handler::{Error, ErrorHandler, SemanticError, TypeError, TypeErrorType};
 use crate::node::{ResolvedType, TypedAST, TypedType, AST, ConditionBranch, ResolvedNode, TypedNode};
 use crate::value::{Kind, Tag};
-use crate::builtins::get_signatures;
 use crate::reader::SourceCode;
 use crate::symbol_table::SymbolTable;
 
@@ -31,14 +30,11 @@ impl TypeChecker {
             ResolvedType::Literal(value) => TypedType::Literal(value),
             ResolvedType::HeavyLiteral(value) => TypedType::HeavyLiteral(value),
             ResolvedType::BuiltinCall { index, arguments } => {
-                let signatures = get_signatures(index);
-                let errors_before = self.error_handler.errors.len();
                 let typed_arguments: Vec<TypedNode> = arguments.into_iter().map(|argument| self.check(argument, typed_stations, expected_return_kind)).collect();
-                let errors_after = self.error_handler.errors.len();
+                let arguments_kind: Vec<Kind> = typed_arguments.iter().map(|argument| self.find_node_kind(&argument.kind)).collect();
                 let mut result = Kind::Error;
-                if errors_before == errors_after {
-                    let arguments_kind: Vec<Kind> = typed_arguments.iter().map(|argument| self.find_node_kind(&argument.kind)).collect();
-                    match self.find_result_kind(index, arguments_kind, signatures, station.start) {
+                if !arguments_kind.contains(&Kind::Error) {
+                    match self.find_result_kind(index, arguments_kind, station.start) {
                         Ok(result_kind) => result = result_kind,
                         Err(errors) => self.error_handler.errors.extend(errors),
                     }
@@ -50,12 +46,10 @@ impl TypeChecker {
                 node
             },
             ResolvedType::Call { arguments, mut function_index } => {
-                let errors_before = self.error_handler.errors.len();
                 let typed_arguments: Vec<TypedNode> = arguments.into_iter().map(|argument| self.check(argument, typed_stations, expected_return_kind)).collect();
-                let errors_after = self.error_handler.errors.len();
+                let arguments_kind: Vec<Kind> = typed_arguments.iter().map(|argument| self.find_node_kind(&argument.kind)).collect();
                 let mut result = Kind::Error;
-                if errors_before == errors_after {
-                    let arguments_kind = typed_arguments.iter().map(|argument| self.find_node_kind(&argument.kind)).collect();
+                if !arguments_kind.contains(&Kind::Error) {
                     match self.symbol_table.find_function(function_index, arguments_kind) {
                         Ok(function) => {
                             function_index = function.index;
@@ -150,11 +144,9 @@ impl TypeChecker {
                 TypedType::Array(typed_elements, Kind::Array(index))
             },
             ResolvedType::StructInstantiation { index, field_kind_indices, field_values } => {
-                let errors_before = self.error_handler.errors.len();
                 let typed_field_values: Vec<TypedNode> = field_values.into_iter().map(|field_value| self.check(field_value, typed_stations, expected_return_kind)).collect();
-                let errors_after = self.error_handler.errors.len();
-                if errors_before == errors_after {
-                    let field_kinds: Vec<Kind> = typed_field_values.iter().map(|argument| self.find_node_kind(&argument.kind)).collect();
+                let field_kinds: Vec<Kind> = typed_field_values.iter().map(|argument| self.find_node_kind(&argument.kind)).collect();
+                if !field_kinds.contains(&Kind::Error) {
                     let error_types = self.symbol_table.check_struct_fields(index, &field_kind_indices, &field_kinds);
                     let errors = error_types.into_iter().map(|error_type| self.make_type_error(station.start, error_type).into()).collect::<Vec<_>>();
                     self.error_handler.errors.extend(errors);
@@ -196,10 +188,17 @@ impl TypeChecker {
         }}
     }
 
-    fn find_result_kind(&mut self, function_index: u16, arguments_kind: Vec<Kind>, signatures: &[Signature], start: usize) -> Result<Kind, Vec<Error>> {
+    fn find_result_kind(&mut self, function_index: u16, arguments_kind: Vec<Kind>, start: usize) -> Result<Kind, Vec<Error>> {
+        let function = get_builtin(function_index);
         let mut errors = Vec::with_capacity(arguments_kind.len());
         let mut correct_parameters = 0;
-        for signature in signatures {
+        if let TypeCheck::Custom(type_check) = function.type_check {
+            return match type_check(&self.symbol_table.generic_types, &arguments_kind) {
+                Ok(kind) => Ok(kind),
+                Err(error) => { errors.push(self.make_type_error(start, error).into()); Err(errors) },
+            }
+        }
+        for signature in function.types {
             let mut signature_errors = Vec::with_capacity(arguments_kind.len());
             let mut signature_correct_parameters = 0;
             if arguments_kind.len() < signature.fixed.len() {
