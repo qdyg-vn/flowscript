@@ -1,4 +1,4 @@
-use crate::node::{ResolvedNode, AST};
+use crate::node::{ResolvedType, AST, ResolvedNode};
 use crate::builtins::{get_builtin, BuiltinFunction};
 use crate::value::{LightValue, Value};
 use crate::error_handler::ErrorHandler;
@@ -25,20 +25,20 @@ impl Optimizer {
     }
 
     fn optimize_node(&mut self, station: &mut ResolvedNode) {
-        match station {
-            ResolvedNode::BuiltinCall { .. } => self.builtin_node(station),
-            ResolvedNode::DefineFunction { body: AST { nodes, .. }, .. } => self.optimize(nodes),
-            ResolvedNode::Call { arguments, .. } => self.optimize(arguments),
-            ResolvedNode::Pipeline(station) => self.optimize(station),
-            ResolvedNode::Condition { .. } => self.condition_node(station),
-            ResolvedNode::Array(arguments) => self.optimize(arguments),
-            ResolvedNode::Return(value) => self.optimize_node(value),
+        match &mut station.kind {
+            ResolvedType::BuiltinCall { .. } => self.builtin_node(station),
+            ResolvedType::DefineFunction { body: AST { nodes, .. }, .. } => self.optimize(nodes),
+            ResolvedType::Call { arguments, .. } => self.optimize(arguments),
+            ResolvedType::Pipeline(station) => self.optimize(station),
+            ResolvedType::Condition { .. } => self.condition_node(station),
+            ResolvedType::Array(arguments) => self.optimize(arguments),
+            ResolvedType::Return(value) => self.optimize_node(value),
             _ => {}
         }
     }
 
     fn builtin_node(&mut self, station: &mut ResolvedNode) {
-        let ResolvedNode::BuiltinCall { index, arguments: argument_nodes } = station else { unreachable!() };
+        let ResolvedType::BuiltinCall { index, arguments: argument_nodes } = &mut station.kind else { unreachable!() };
         let builtin = get_builtin(*index);
         let function = match builtin.function {
             BuiltinFunction::Math(function) | BuiltinFunction::Compare(function) | BuiltinFunction::Casting(function) | BuiltinFunction::Collection(function) => function,
@@ -46,18 +46,18 @@ impl Optimizer {
         };
         let mut arguments = Vec::with_capacity(argument_nodes.len());
         let mut only_have_literal_node = true;
-        for argument in argument_nodes {
-            arguments.push(match argument {
-                ResolvedNode::Literal(LightValue::Float(value)) => Value::Float(*value),
-                ResolvedNode::Literal(LightValue::Integer(value)) => Value::Integer(*value),
-                ResolvedNode::HeavyLiteral(Value::String(value)) => Value::String(value.clone()),
-                ResolvedNode::Condition { .. } => { self.condition_node(argument); only_have_literal_node = false; continue }
-                ResolvedNode::BuiltinCall { .. } => {
+        for mut argument in argument_nodes {
+            arguments.push(match &argument.kind {
+                ResolvedType::Literal(LightValue::Float(value)) => Value::Float(*value),
+                ResolvedType::Literal(LightValue::Integer(value)) => Value::Integer(*value),
+                ResolvedType::HeavyLiteral(Value::String(value)) => Value::String(value.clone()),
+                ResolvedType::Condition { .. } => { self.condition_node(&mut argument); only_have_literal_node = false; continue }
+                ResolvedType::BuiltinCall { .. } => {
                     self.builtin_node(argument);
-                    match argument {
-                        ResolvedNode::Literal(LightValue::Float(value)) => Value::Float(*value),
-                        ResolvedNode::Literal(LightValue::Integer(value)) => Value::Integer(*value),
-                        ResolvedNode::HeavyLiteral(Value::String(value)) => Value::String(value.clone()),
+                    match &argument.kind {
+                        ResolvedType::Literal(LightValue::Float(value)) => Value::Float(*value),
+                        ResolvedType::Literal(LightValue::Integer(value)) => Value::Integer(*value),
+                        ResolvedType::HeavyLiteral(Value::String(value)) => Value::String(value.clone()),
                         _ => { only_have_literal_node = false; continue }
                     }
                 }
@@ -65,18 +65,18 @@ impl Optimizer {
             })
         }
         if !only_have_literal_node { return }
-        *station = match function(arguments) {
-            Ok(Value::Boolean(value)) => ResolvedNode::Literal(LightValue::Boolean(value)),
-            Ok(Value::Float(value)) => ResolvedNode::Literal(LightValue::Float(value)),
-            Ok(Value::Integer(value)) => ResolvedNode::Literal(LightValue::Integer(value)),
-            Ok(Value::String(value)) => ResolvedNode::HeavyLiteral(Value::String(value)),
+        station.kind = match function(arguments) {
+            Ok(Value::Boolean(value)) => ResolvedType::Literal(LightValue::Boolean(value)),
+            Ok(Value::Float(value)) => ResolvedType::Literal(LightValue::Float(value)),
+            Ok(Value::Integer(value)) => ResolvedType::Literal(LightValue::Integer(value)),
+            Ok(Value::String(value)) => ResolvedType::HeavyLiteral(Value::String(value)),
             Ok(_) => todo!(),
             Err(error) => { self.error_handler.push_error(error); return }
         }
     }
 
     fn condition_node(&mut self, station: &mut ResolvedNode) {
-        let ResolvedNode::Condition { branches, final_branch } = station else { unreachable!() };
+        let ResolvedType::Condition { branches, final_branch } = &mut station.kind else { unreachable!() };
         for branch in branches.iter_mut() {
             self.optimize(&mut branch.condition);
             self.optimize(&mut branch.body);
@@ -84,10 +84,10 @@ impl Optimizer {
         let mut have_condition_always_true = false;
         branches.retain(|branch| {
             if have_condition_always_true { return false }
-            match branch.condition.last().unwrap() {
-                ResolvedNode::Literal(LightValue::Boolean(boolean)) => {
-                    if *boolean { have_condition_always_true = true }
-                    *boolean
+            match branch.condition.last().unwrap().kind {
+                ResolvedType::Literal(LightValue::Boolean(boolean)) => {
+                    if boolean { have_condition_always_true = true }
+                    boolean
                 }
                 _ => true
             }

@@ -2,7 +2,7 @@ use std::env;
 use flowscript::error_handler::ErrorHandler;
 use flowscript::lexer::Lexer;
 use flowscript::parser::Parser;
-use flowscript::reader::{FileReader, Repl};
+use flowscript::reader::{FileReader, Repl, SourceCode};
 use flowscript::optimizer::Optimizer;
 use flowscript::symbol_table::SymbolTable;
 use flowscript::resolver::Resolver;
@@ -39,25 +39,19 @@ fn read_file(path: String) {
     }
 }
 
-fn run(source_code: Vec<u8>) {
-    let mut error_handler = ErrorHandler::default();
+fn run(source_code: SourceCode) {
+    let error_handler = ErrorHandler::default();
     let memory = Memory::new();
-    let lexer = Lexer::new(&source_code);
-    let parser = Parser::new(lexer);
-    let mut nodes = Vec::new();
-    for item in parser {
-        match item {
-            Ok(node) => nodes.push(node),
-            Err(error) => error_handler.errors.extend(error)
-        }
-    }
-    if !error_handler.errors.is_empty() { error_handler.report_exit() }
+    let lexer = Lexer::new(source_code, error_handler);
+    let (tokens, source_code, error_handler) = lexer.lexing();
+    let parser = Parser::new(tokens, source_code, error_handler);
+    let (nodes, source_code, error_handler) = parser.parse();
     let symbol_table = SymbolTable::with_builtins();
-    let resolver = Resolver::new(error_handler, symbol_table);
+    let resolver = Resolver::new(source_code, error_handler, symbol_table);
     let resolver_output = resolver.resolve(nodes);
     let optimizer = Optimizer::new(resolver_output.error_handler);
     let (ast, error_handler) = optimizer.optimizer(resolver_output.ast);
-    let type_checker = TypeChecker::new(error_handler, resolver_output.symbol_table);
+    let type_checker = TypeChecker::new(resolver_output.source_code, error_handler, resolver_output.symbol_table);
     let (error_handler, typed_ast) = type_checker.checker(ast);
     let constants_pool = ConstantsPool::new(resolver_output.total_define_function_count as usize);
     let emitter = Emitter::new(constants_pool);

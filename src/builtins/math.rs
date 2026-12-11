@@ -1,19 +1,19 @@
 use crate::value::Value;
-use crate::error_handler::{Error, RuntimeError, RuntimeErrorType, TypeError, TypeErrorType};
+use crate::error_handler::{Error, RuntimeError, RuntimeErrorType};
 
 pub fn add(arguments: Vec<Value>) -> Result<Value, Error> {
     if arguments.is_empty() { return Err(RuntimeError { kind: RuntimeErrorType::InsufficientOperands { function: "+".to_string(), min_arity: 1 } }.into()) }
     let (first, rest) = arguments.split_first().unwrap();
     if rest.is_empty() { return match first {
         Value::Integer(_) | Value::Float(_) => Ok(first.to_owned()),
-        _ => Err(TypeError { kind: TypeErrorType::InvalidUnaryOperand("Unary add only supports numeric kinds".to_string()) }.into())
+        _ => Err(RuntimeError{ kind: RuntimeErrorType::InvalidUnaryOperand("Unary add only supports numeric kinds".to_string()) }.into())
     } };
     rest.iter().try_fold(first.clone(), |accumulator, x| {
         match (&accumulator, x) {
             (Value::String(a), Value::String(b)) => Ok(Value::String(a.to_string() + b)),
             (Value::Integer(a), Value::Integer(b)) => Ok(Value::Integer(a + b)),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a + b)),
-            _ => Err(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: accumulator.get_kind(), found_kind: x.get_kind() } }.into())
+            _ => Err(RuntimeError{ kind: RuntimeErrorType::TypeMismatch { expected_kind: accumulator.get_kind(), found_kind: x.get_kind() } }.into())
         }
     })
 }
@@ -25,14 +25,14 @@ pub fn minus(arguments: Vec<Value>) -> Result<Value, Error> {
         return match first {
             Value::Integer(a) => Ok(Value::Integer(-a)),
             Value::Float(a) => Ok(Value::Float(-a)),
-            _ => Err(TypeError { kind: TypeErrorType::InvalidUnaryOperand("Unary minus only supports numeric kinds".to_string()) }.into())
+            _ => Err(RuntimeError{ kind: RuntimeErrorType::InvalidUnaryOperand("Unary minus only supports numeric kinds".to_string()) }.into())
         }
     };
     rest.iter().try_fold(first.clone(), |accumulator, x| {
         match (&accumulator, x) {
             (Value::Integer(a), Value::Integer(b)) => Ok(Value::Integer(a - b)),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a - b)),
-            _ => Err(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: accumulator.get_kind(), found_kind: x.get_kind() } }.into())
+            _ => Err(RuntimeError{ kind: RuntimeErrorType::TypeMismatch { expected_kind: accumulator.get_kind(), found_kind: x.get_kind() } }.into())
         }
     })
 }
@@ -44,7 +44,7 @@ pub fn multiply(arguments: Vec<Value>) -> Result<Value, Error> {
         match (&accumulator, x) {
             (Value::Integer(a), Value::Integer(b)) => Ok(Value::Integer(a * b)),
             (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a * b)),
-            _ => Err(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: accumulator.get_kind(), found_kind: x.get_kind() } }.into())
+            _ => Err(RuntimeError{ kind: RuntimeErrorType::TypeMismatch { expected_kind: accumulator.get_kind(), found_kind: x.get_kind() } }.into())
         }
     })
 }

@@ -1,6 +1,6 @@
 use crate::constants_pool::ConstantsPool;
 use crate::instructions::{Chunk, Instruction};
-use crate::node::{ConditionBranch, TypedAST, TypedNode};
+use crate::node::{ConditionBranch, TypedAST, TypedNode, TypedType};
 
 pub struct Emitter {
     constants_pool: ConstantsPool,
@@ -27,101 +27,101 @@ impl Emitter {
     }
 
     fn emit_single_node(&mut self, station: TypedNode, chunk: &mut Chunk) {
-        match station {
-            TypedNode::Literal(value) => {
+        match station.kind {
+            TypedType::Literal(value) => {
                 chunk.instructions.push(Instruction::Load(value))
             },
-            TypedNode::HeavyLiteral(heavy_value) => {
+            TypedType::HeavyLiteral(heavy_value) => {
                 let index = self.constants_pool.add_heavy_constant(&heavy_value);
                 chunk.instructions.push(Instruction::HeavyLoad(index as u32, heavy_value.get_kind()))
             },
-            TypedNode::BuiltinCall {index, arguments, ..} => {
+            TypedType::BuiltinCall {index, arguments, ..} => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::BuiltinCall(index, arity))
             },
-            TypedNode::Call { function_index, arguments, ..} => {
+            TypedType::Call { function_index, arguments, ..} => {
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::Call(function_index))
             },
-            TypedNode::RelativeReference(x, y, _) => chunk.instructions.push(Instruction::RelativeReference(x, y)),
-            TypedNode::StationCapture(index, _) => chunk.instructions.push(Instruction::StationCapture(index)),
-            TypedNode::Assignment(index, _) => chunk.instructions.push(Instruction::Store(index)),
-            TypedNode::Variable(index, _) => chunk.instructions.push(Instruction::LoadVariable(index)),
-            TypedNode::DefineFunction { function_index, body, .. } => {
+            TypedType::RelativeReference(x, y, _) => chunk.instructions.push(Instruction::RelativeReference(x, y)),
+            TypedType::StationCapture(index, _) => chunk.instructions.push(Instruction::StationCapture(index)),
+            TypedType::Assignment(index, _) => chunk.instructions.push(Instruction::Store(index)),
+            TypedType::Variable(index, _) => chunk.instructions.push(Instruction::LoadVariable(index)),
+            TypedType::DefineFunction { function_index, body, .. } => {
                 let mut child_chunk = Chunk { instructions: Vec::with_capacity(body.nodes.len()), arity: body.arity, variables_count: body.variables_count, max_relative_reference: body.max_relative_reference };
                 self.create_chunk(body.nodes, &mut child_chunk);
                 self.constants_pool.write_function_body(function_index as usize, child_chunk);
             },
-            TypedNode::Pipeline(stations) => self.create_chunk(stations, chunk),
-            TypedNode::Condition {branches, final_branch} => self.emit_condition(branches, final_branch, chunk),
-            TypedNode::Return(value) => {
+            TypedType::Pipeline(stations) => self.create_chunk(stations, chunk),
+            TypedType::Condition {branches, final_branch} => self.emit_condition(branches, final_branch, chunk),
+            TypedType::Return(value) => {
                 self.emit_single_node(*value, chunk);
                 chunk.instructions.push(Instruction::Return)
             },
-            TypedNode::Array(elements, _) => {
+            TypedType::Array(elements, _) => {
                 let count = elements.len() as u32;
                 self.create_chunk(elements, chunk);
                 chunk.instructions.push(Instruction::Array(count))
             },
-            TypedNode::Add(arguments, kind, _) => {
+            TypedType::Add(arguments, kind, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::Add(arity, kind))
             },
-            TypedNode::Minus(arguments, kind, _) => {
+            TypedType::Minus(arguments, kind, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::Minus(arity, kind))
             },
-            TypedNode::Multiply(arguments, kind, _) => {
+            TypedType::Multiply(arguments, kind, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::Multiply(arity, kind))
             },
-            TypedNode::Equal(arguments, kind, _) => {
+            TypedType::Equal(arguments, kind, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::Equal(arity, kind))
             },
-            TypedNode::LessThan(arguments, kind, _) => {
+            TypedType::LessThan(arguments, kind, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::LessThan(arity, kind))
             },
-            TypedNode::GreaterThan(arguments, kind, _) => {
+            TypedType::GreaterThan(arguments, kind, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::Reverse(arity));
                 chunk.instructions.push(Instruction::LessThan(arity, kind))
             },
-            TypedNode::LessThanOrEqual(arguments, kind, _) => {
+            TypedType::LessThanOrEqual(arguments, kind, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::Reverse(arity));
                 chunk.instructions.push(Instruction::LessThan(arity, kind));
                 chunk.instructions.push(Instruction::Not);
             },
-            TypedNode::GreaterThanOrEqual(arguments, kind, _) => {
+            TypedType::GreaterThanOrEqual(arguments, kind, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::LessThan(arity, kind));
                 chunk.instructions.push(Instruction::Not);
             },
-            TypedNode::NotEqual(arguments, kind, _) => {
+            TypedType::NotEqual(arguments, kind, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::Equal(arity, kind));
                 chunk.instructions.push(Instruction::Not);
             },
-            TypedNode::StructInstantiation { field_values, .. } => {
+            TypedType::StructInstantiation { field_values, .. } => {
                 let fields_count = field_values.len() as u8;
                 for field_value in field_values {
                     self.emit_single_node(field_value, chunk);
                 }
                 chunk.instructions.push(Instruction::StructInstantiation(fields_count));
             },
-            TypedNode::FieldAccess { index, fields_offset, .. } => {
+            TypedType::FieldAccess { index, fields_offset, .. } => {
                 chunk.instructions.push(Instruction::LoadVariable(index));
                 fields_offset.into_iter().for_each(|field_offset| chunk.instructions.push(Instruction::FieldAccess(field_offset)));
             },

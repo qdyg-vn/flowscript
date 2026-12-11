@@ -1,45 +1,85 @@
-use crate::error_handler::{Error, LexicalError, LexicalErrorType};
+use crate::error_handler::{ErrorHandler, LexicalError, LexicalErrorType};
+use crate::reader::SourceCode;
 use crate::token::{Token, TokenType};
 
-pub struct Lexer<'source_code> {
-    source_code: &'source_code [u8],
+pub struct Lexer {
+    source_code: SourceCode,
     position: usize,
-    lines: Vec<usize>
+    error_handler: ErrorHandler,
 }
 
-impl<'source_code> Lexer<'source_code> {
-    pub fn new(source_code: &'source_code [u8]) -> Self {
+impl Lexer {
+    pub fn new(source_code: SourceCode, error_handler: ErrorHandler) -> Self {
         Self {
             source_code,
             position: 0,
-            lines: vec![0]
+            error_handler,
         }
     }
 
     fn peek(&self, steps: usize) -> Option<u8> {
-        self.source_code.get(self.position + steps).cloned()
+        self.source_code.bytes.get(self.position + steps).cloned()
     }
 
     fn advance(&mut self, steps: usize) -> Option<u8> {
         if let Some(byte) = self.peek(steps) {
-            if byte == b'\n' { self.lines.push(self.position + steps + 1)}
+            if byte == b'\n' { self.source_code.line_starts.push(self.position + steps + 1)}
             self.position += steps + 1;
             return Some(byte)
         }
         None
     }
 
-    pub fn find_line_col(&self, index: usize) -> (usize, usize) {
-        let line_index = self.lines.binary_search(&index).unwrap_or_else(|index| index - 1);
-        let line_start = self.lines[line_index];
-        let line = line_index + 1;
-        let column = self.source_code[line_start..index].iter().filter(|&&byte| (byte & 0xC0) != 0x80).count() + 1;
-        (line, column)
+    pub fn lexing(mut self) -> (Vec<Token>, SourceCode, ErrorHandler) {
+        let mut tokens = Vec::new();
+        loop {
+            let start = self.position;
+            let Some(byte) = self.advance(0) else { break };
+            let Some(token) = (match byte {
+                b'"' | b'\'' => self.string_collector(start, byte),
+                b'0'..=b'9' => self.number_collector(start),
+                b' ' | b'\t' | b'\n' | b',' => continue,
+                b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'+' | b'-' | b'*' | b'/' | b'>' | b'<' | b'=' | b'?' | b'!' => self.identifier_collector(start, byte),
+                b'(' => Some(Token::new(start, start + 1, TokenType::LeftParen)),
+                b')' => Some(Token::new(start, start + 1, TokenType::RightParen)),
+                b'{' => Some(Token::new(start, start + 1, TokenType::LeftBrace)),
+                b'}' => Some(Token::new(start, start + 1, TokenType::RightBrace)),
+                b'[' => Some(Token::new(start, start + 1, TokenType::LeftBracket)),
+                b']' => Some(Token::new(start, start + 1, TokenType::RightBracket)),
+                b':' => Some(Token::new(start, start + 1, TokenType::Colon)),
+                b'.' => Some(Token::new(start, start + 1, TokenType::Dot)),
+                b'#' => { self.skip_comment(); continue },
+                _ => {
+                    let bytes_needed = match byte {
+                        one_byte if one_byte & 0b1000_0000 == 0 => 1,
+                        two_bytes if two_bytes & 0b1110_0000 == 0b1100_0000 => 2,
+                        three_bytes if three_bytes & 0b1111_0000 == 0b1110_0000 => 3,
+                        four_bytes if four_bytes & 0b1111_1000 == 0b1111_0000 => 4,
+                        _ => unreachable!()
+                    };
+                    let mut bytes = vec![byte];
+                    for _ in 1..bytes_needed {
+                        match self.advance(0) {
+                            Some(continuation_byte) => bytes.push(continuation_byte),
+                            None => {
+                                self.error_pusher(start, LexicalErrorType::InvalidUTF8Character);
+                                break
+                            },
+                        }
+                    }
+                    self.error_pusher(start, LexicalErrorType::InvalidCharacter(String::from_utf8(bytes).unwrap()));
+                    continue;
+                }
+            }) else { continue };
+            tokens.push(token);
+        }
+        if !self.error_handler.errors.is_empty() { self.error_handler.report_exit() }
+        (tokens, self.source_code, self.error_handler)
     }
 
-    fn string_collector(&mut self, quotation_index: usize, quotation_mark: u8) -> Result<Token, Error> {
+    fn string_collector(&mut self, quotation_index: usize, quotation_mark: u8) -> Option<Token> {
         let start = quotation_index + 1;
-        let mut end = self.source_code.len();
+        let mut end = self.source_code.bytes.len();
         loop {
             match self.advance(0) {
                 Some(character) if character == quotation_mark => {
@@ -48,19 +88,19 @@ impl<'source_code> Lexer<'source_code> {
                 },
                 Some(_) => continue,
                 None => {
-                    let bytes = &self.source_code[start..end];
+                    let bytes = &self.source_code.bytes[start..end];
                     let code = std::str::from_utf8(bytes).unwrap().to_owned();
-                    return Err(self.error_collector(start, LexicalErrorType::MissingClosingQuote(code)));
+                    self.error_pusher(start, LexicalErrorType::MissingClosingQuote(code));
+                    return None
                 }
             }
         }
-        let bytes = &self.source_code[start..end];
+        let bytes = &self.source_code.bytes[start..end];
         let string = std::str::from_utf8(bytes).unwrap();
-        Ok(Token::new(start + 1, end, TokenType::String(string.to_owned())
-        ))
+        Some(Token::new(start + 1, end, TokenType::String(string.to_owned())))
     }
 
-    fn number_collector(&mut self, start: usize) -> Result<Token, Error> {
+    fn number_collector(&mut self, start: usize) -> Option<Token> {
         let mut has_dot = 0;
         let mut has_underscore = 0;
         while let Some(character) = self.peek(0) {
@@ -73,31 +113,33 @@ impl<'source_code> Lexer<'source_code> {
             self.advance(0);
         }
         let end = self.position;
-        let bytes = &self.source_code[start..end];
-        let value = std::str::from_utf8(bytes).unwrap();
+        let bytes = &self.source_code.bytes[start..end];
+        let value = std::str::from_utf8(bytes).unwrap().to_string();
         if has_underscore > 0 && has_dot > 0 {
-            return Err(self.error_collector(start, LexicalErrorType::FloatRelativeReferences(value.to_string())))
+            self.error_pusher(start, LexicalErrorType::FloatRelativeReferences(value));
+            return None
         }
         if has_underscore != 0 {
             if has_underscore > 1 {
-                return Err(self.error_collector(start, LexicalErrorType::MultipleUnderscores(value.to_string())))
+                self.error_pusher(start, LexicalErrorType::MultipleUnderscores(value));
+                return None
             }
             let mut parts = value.splitn(2, '_');
             let x = parts.next().unwrap().parse().unwrap();
             let y = parts.next().filter(|y| !y.is_empty()).unwrap_or("0").parse().unwrap();
-            return Ok(Token::new(start, end, TokenType::RelativeReference(x, y)))
+            return Some(Token::new(start, end, TokenType::RelativeReference(x, y)))
         }
         match has_dot {
-            0 => Ok(Token::new(start, end, TokenType::Integer(value.parse().unwrap()))),
-            1 => Ok(Token::new(start, end, TokenType::Float(value.parse().unwrap()))),
-            _ => Err(self.error_collector(start, LexicalErrorType::DecimalPoints(value.to_owned()))),
+            0 => Some(Token::new(start, end, TokenType::Integer(value.parse().unwrap()))),
+            1 => Some(Token::new(start, end, TokenType::Float(value.parse().unwrap()))),
+            _ => { self.error_pusher(start, LexicalErrorType::DecimalPoints(value)); None },
         }
     }
 
-    fn identifier_collector(&mut self, start: usize, character: u8) -> Result<Token, Error> {
+    fn identifier_collector(&mut self, start: usize, character: u8) -> Option<Token> {
         if character == b'-' && matches!(self.peek(0), Some(b'>')) {
             self.advance(0);
-            return Ok(Token::new(start, start + 2, TokenType::Arrow))
+            return Some(Token::new(start, start + 2, TokenType::Arrow))
         }
         let mut is_relative_reference = character == b'_';
         loop {
@@ -116,25 +158,25 @@ impl<'source_code> Lexer<'source_code> {
             }
         }
         let end = self.position;
-        let bytes = &self.source_code[start..end];
+        let bytes = &self.source_code.bytes[start..end];
         let value = std::str::from_utf8(bytes).unwrap();
         if is_relative_reference {
             let y = value.parse().unwrap_or(0);
-            return Ok(Token::new(start, end, TokenType::RelativeReference(1, y)))
+            return Some(Token::new(start, end, TokenType::RelativeReference(1, y)))
         }
         match value {
-            "fun" => Ok(Token::new(start, end, TokenType::DefineFunction)),
-            "if" => Ok(Token::new(start, end, TokenType::If)),
-            "else" => Ok(Token::new(start, end, TokenType::Else)),
-            "return" => Ok(Token::new(start, end, TokenType::Return)),
-            "true" => Ok(Token::new(start, end, TokenType::Boolean(true))),
-            "false" => Ok(Token::new(start, end, TokenType::Boolean(false))),
-            "nil" => Ok(Token::new(start, end, TokenType::Nil)),
-            "do" => Ok(Token::new(start, end, TokenType::Do)),
-            "end" => Ok(Token::new(start, end, TokenType::End)),
-            "struct" => Ok(Token::new(start, end, TokenType::Struct)),
-            "=" => Ok(Token::new(start, end, TokenType::Equal)),
-            _ => Ok(Token::new(start, end, TokenType::Identifier(value.to_owned()))),
+            "fun" => Some(Token::new(start, end, TokenType::DefineFunction)),
+            "if" => Some(Token::new(start, end, TokenType::If)),
+            "else" => Some(Token::new(start, end, TokenType::Else)),
+            "return" => Some(Token::new(start, end, TokenType::Return)),
+            "true" => Some(Token::new(start, end, TokenType::Boolean(true))),
+            "false" => Some(Token::new(start, end, TokenType::Boolean(false))),
+            "nil" => Some(Token::new(start, end, TokenType::Nil)),
+            "do" => Some(Token::new(start, end, TokenType::Do)),
+            "end" => Some(Token::new(start, end, TokenType::End)),
+            "struct" => Some(Token::new(start, end, TokenType::Struct)),
+            "=" => Some(Token::new(start, end, TokenType::Equal)),
+            _ => Some(Token::new(start, end, TokenType::Identifier(value.to_owned()))),
         }
     }
 
@@ -151,45 +193,8 @@ impl<'source_code> Lexer<'source_code> {
         }
     }
 
-    fn error_collector(&self, start: usize, kind: LexicalErrorType) -> Error {
-        let (line, column) = self.find_line_col(start);
-        Error::LexicalError(LexicalError { line, column, kind })
-    }
-}
-
-impl<'source_code> Iterator for Lexer<'source_code> {
-    type Item = Result<Token, Error>;
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let start = self.position;
-            let byte = self.advance(0)?;
-            match byte {
-                b'"' | b'\'' => return Some(self.string_collector(start, byte)),
-                b'0'..=b'9' => return Some(self.number_collector(start)),
-                b' ' | b'\t' | b'\n' | b',' => continue,
-                b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'+' | b'-' | b'*' | b'/' | b'>' | b'<' | b'=' | b'?' | b'!' => return Some(self.identifier_collector(start, byte)),
-                b'(' => return Some(Ok(Token::new(start, start + 1, TokenType::LeftParen))),
-                b')' => return Some(Ok(Token::new(start, start + 1, TokenType::RightParen))),
-                b'{' => return Some(Ok(Token::new(start, start + 1, TokenType::LeftBrace))),
-                b'}' => return Some(Ok(Token::new(start, start + 1, TokenType::RightBrace))),
-                b'[' => return Some(Ok(Token::new(start, start + 1, TokenType::LeftBracket))),
-                b']' => return Some(Ok(Token::new(start, start + 1, TokenType::RightBracket))),
-                b':' => return Some(Ok(Token::new(start, start + 1, TokenType::Colon))),
-                b'.' => return Some(Ok(Token::new(start, start + 1, TokenType::Dot))),
-                b'#' => { self.skip_comment(); continue },
-                _ => {
-                    let bytes_needed = match byte {
-                        one_byte if one_byte & 0b1000_0000 == 0 => 1,
-                        two_bytes if two_bytes & 0b1110_0000 == 0b1100_0000 => 2,
-                        three_bytes if three_bytes & 0b1111_0000 == 0b1110_0000 => 3,
-                        four_bytes if four_bytes & 0b1111_1000 == 0b1111_0000 => 4,
-                        _ => unreachable!()
-                    };
-                    let mut bytes = vec![byte];
-                    for _ in 1..bytes_needed { bytes.push(self.advance(0)?) }
-                    return Some(Err(self.error_collector(start, LexicalErrorType::InvalidCharacter(String::from_utf8(bytes).unwrap()))))
-                }
-            }
-        }
+    fn error_pusher(&mut self, start: usize, kind: LexicalErrorType) {
+        let (line, column) = self.source_code.find_line_column(start);
+        self.error_handler.push_error(LexicalError { line, column, kind })
     }
 }

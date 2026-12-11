@@ -4,6 +4,7 @@ mod math;
 mod compare;
 mod collection;
 
+use std::fmt;
 use crate::value::{Kind, Tag, Value};
 use casting::{to_string, to_integer, to_float, to_boolean};
 use io::print;
@@ -11,7 +12,7 @@ use math::{add, minus, multiply};
 use compare::{equal, lower_than, greater_than, lower_than_or_equal, greater_than_or_equal, not_equal};
 use collection::{length, push, pop};
 use crate::builtins::collection::check_push;
-use crate::error_handler::Error;
+use crate::error_handler::{Error, TypeErrorType};
 
 #[derive(Copy, Clone, Debug)]
 pub enum BuiltinFunction {
@@ -31,17 +32,41 @@ pub struct Builtin {
     pub types: &'static [Signature],
 }
 
-#[derive(Debug)]
+impl fmt::Display for Builtin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for signature in self.types {
+            writeln!(f, "fun {}({}", self.name, signature)?;
+        }
+        write!(f, "")
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct Signature {
     pub fixed: &'static [Tag],
     pub variadic: &'static [Tag],
     pub result: Tag,
 }
 
+impl fmt::Display for Signature {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, tag) in self.fixed.iter().enumerate() {
+            if index > 0 {
+                write!(f, ", ")?;
+            }
+            write!(f, "{}", tag)?;
+        }
+        for tag in self.variadic {
+            write!(f, ", ...{}", tag)?;
+        }
+        write!(f, "): {}", self.result)
+    }
+}
+
 #[derive(Debug, Copy, Clone)]
 pub enum TypeCheck {
     Normal,
-    Custom(fn(&[Vec<Kind>], &[Kind]) -> Result<Kind, Error>),
+    Custom(fn(&[Vec<Kind>], &[Kind]) -> Result<Kind, TypeErrorType>),
 }
 
 pub const BUILTIN_TABLE: &[Builtin] = &[

@@ -1,9 +1,9 @@
-use crate::error_handler::{Error, RuntimeError, RuntimeErrorType, TypeError, TypeErrorType};
+use crate::error_handler::{Error, RuntimeError, RuntimeErrorType};
 use crate::value::{Kind, Value};
 
 pub fn to_string(mut arguments: Vec<Value>) -> Result<Value, Error> {
     if arguments.len() != 1 {
-        return Err(TypeError { kind: TypeErrorType::ArityMismatch { function: "to_string".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
+        return Err(RuntimeError{ kind: RuntimeErrorType::ArityMismatch { function: "to_string".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
     }
     let value = arguments.pop().unwrap();
     let result = match &value {
@@ -19,7 +19,7 @@ pub fn to_string(mut arguments: Vec<Value>) -> Result<Value, Error> {
 
 pub fn to_integer(mut arguments: Vec<Value>) -> Result<Value, Error> {
     if arguments.len() != 1 {
-        return Err(TypeError { kind: TypeErrorType::ArityMismatch { function: "to_integer".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
+        return Err(RuntimeError{ kind: RuntimeErrorType::ArityMismatch { function: "to_integer".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
     }
     let value = arguments.pop().unwrap();
     let result = match value {
@@ -38,7 +38,7 @@ pub fn to_integer(mut arguments: Vec<Value>) -> Result<Value, Error> {
 
 pub fn to_float(mut arguments: Vec<Value>) -> Result<Value, Error> {
     if arguments.len() != 1 {
-        return Err(TypeError { kind: TypeErrorType::ArityMismatch { function: "to_float".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
+        return Err(RuntimeError{ kind: RuntimeErrorType::ArityMismatch { function: "to_float".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
     }
     let value = arguments.pop().unwrap();
     let result = match value {
@@ -57,7 +57,7 @@ pub fn to_float(mut arguments: Vec<Value>) -> Result<Value, Error> {
 
 pub fn to_boolean(arguments: Vec<Value>) -> Result<Value, Error> {
     if arguments.len() != 1 {
-        return Err(TypeError { kind: TypeErrorType::ArityMismatch { function: "to_boolean".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
+        return Err(RuntimeError{ kind: RuntimeErrorType::ArityMismatch { function: "to_boolean".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
     }
     let result = match &arguments[0] {
         Value::Float(float) => *float != 0.0,

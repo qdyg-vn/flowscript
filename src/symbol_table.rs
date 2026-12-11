@@ -1,5 +1,5 @@
 use crate::builtins::BUILTIN_TABLE;
-use crate::error_handler::{Error, SemanticError, SemanticErrorType, TypeError, TypeErrorType};
+use crate::error_handler::{SemanticErrorType, TypeError, TypeErrorType};
 use std::collections::{hash_map::Entry, HashMap};
 use crate::value::Kind;
 
@@ -108,7 +108,7 @@ impl SymbolTable {
         }
     }
 
-    pub fn add_struct(&mut self, name: &str, field_kind_indices: HashMap<String, u8>, field_kinds: Vec<Kind>) -> Option<SemanticError> {
+    pub fn add_struct(&mut self, name: &str, field_kind_indices: HashMap<String, u8>, field_kinds: Vec<Kind>) -> Option<SemanticErrorType> {
         let fields_offset = self.compute_field_offsets(&field_kinds);
         let last_scope = self.scopes.last_mut().unwrap();
         match last_scope.types.entry(name.to_string()) {
@@ -119,7 +119,7 @@ impl SymbolTable {
                 entry.insert(new_symbol);
                 None
             }
-            Entry::Occupied(_) => Some(SemanticError { kind: SemanticErrorType::DuplicateStructDefinition })
+            Entry::Occupied(_) => Some(SemanticErrorType::DuplicateStructDefinition)
         }
     }
 
@@ -132,7 +132,7 @@ impl SymbolTable {
         }).collect()
     }
 
-    pub fn resolve_struct(&self, struct_name: String, struct_index: u16, field_names: &Vec<String>) -> Result<Vec<u8>, Vec<Error>> {
+    pub fn resolve_struct(&self, struct_name: String, struct_index: u16, field_names: &Vec<String>) -> Result<Vec<u8>, Vec<SemanticErrorType>> {
         let structure = &self.structures[struct_index as usize];
         let mut field_kind_indices = Vec::new();
         let mut errors = Vec::new();
@@ -140,47 +140,49 @@ impl SymbolTable {
             if let Some(index) = structure.field_kind_indices.get(field_name) {
                 field_kind_indices.push(*index);
             } else {
-                errors.push(SemanticError { kind: SemanticErrorType::NoFieldFound { struct_name: struct_name.clone(), field_name: field_name.clone() } }.into());
+                errors.push(SemanticErrorType::NoFieldFound { struct_name: struct_name.clone(), field_name: field_name.clone() });
             }
         }
         for field_name in structure.field_kind_indices.keys() {
             if !field_names.contains(field_name) {
-                errors.push(SemanticError { kind: SemanticErrorType::MissingField { struct_name: struct_name.clone(), field_name: field_name.clone() } }.into());
+                errors.push(SemanticErrorType::MissingField { struct_name: struct_name.clone(), field_name: field_name.clone() });
             }
         }
         if errors.is_empty() { Ok(field_kind_indices) } else { Err(errors) }
     }
 
-    pub fn find_struct_index(&self, variable_name: &str, variable_index: u32) -> Result<u16, Error> {
-        let Kind::Struct(struct_index) = self.all_variable[variable_index as usize] else { return Err(TypeError { kind: TypeErrorType::NotAStruct(variable_name.to_string()) }.into()) };
+    pub fn find_struct_index(&self, variable_name: &str, variable_index: u32) -> Result<u16, TypeErrorType> {
+        let Kind::Struct(struct_index) = self.all_variable[variable_index as usize] else {
+            return Err(TypeErrorType::NotAStruct(variable_name.to_string()))
+        };
         Ok(struct_index)
     }
 
-    pub fn find_field_index(&self, struct_name: &str, struct_index: u16, field_name: &str) -> Result<u8, Error> {
+    pub fn find_field_index(&self, struct_name: &str, struct_index: u16, field_name: &str) -> Result<u8, SemanticErrorType> {
         let structure = &self.structures[struct_index as usize];
         match structure.field_kind_indices.get(field_name) {
             Some(index) => Ok(*index),
-            None => Err(SemanticError { kind: SemanticErrorType::NoFieldFound { struct_name: struct_name.to_string(), field_name: field_name.to_string() } }.into()),
+            None => Err(SemanticErrorType::NoFieldFound { struct_name: struct_name.to_string(), field_name: field_name.to_string() }),
         }
     }
-    
+
     pub fn get_field_offset(&self, struct_index: u16, field_index: u8) -> u16 {
         let structure = &self.structures[struct_index as usize];
         structure.fields_offset[field_index as usize]
     }
-    
+
     pub fn get_field_kind(&self, struct_index: u16, field_index: u8) -> Kind {
         let structure = &self.structures[struct_index as usize];
         structure.field_kinds[field_index as usize]
     }
 
-    pub fn check_struct_fields(&self, struct_index: u16, field_kind_indices: &[u8], field_kinds: &[Kind]) -> Vec<Error> {
+    pub fn check_struct_fields(&self, struct_index: u16, field_kind_indices: &[u8], field_kinds: &[Kind]) -> Vec<TypeErrorType> {
         let mut errors = Vec::with_capacity(field_kind_indices.len());
         let structure = &self.structures[struct_index as usize];
         for (index, field_kind) in field_kind_indices.iter().zip(field_kinds) {
             let expected_kind = structure.field_kinds[*index as usize];
             if expected_kind != *field_kind {
-                errors.push(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind, found_kind: *field_kind } }.into())
+                errors.push(TypeErrorType::TypeMismatch { expected_kind, found_kind: *field_kind })
             }
         }
         errors
@@ -199,7 +201,7 @@ impl SymbolTable {
         SymbolType::Variable { index, variable_index }
     }
 
-    pub fn add_function(&mut self, function_name: &str, parameters_kind: Vec<Kind>, result: Kind) -> Option<SemanticError> {
+    pub fn add_function(&mut self, function_name: &str, parameters_kind: Vec<Kind>, result: Kind) -> Option<SemanticErrorType> {
         let function_index = self.functions.len() as u32;
         let last_scope = self.scopes.last_mut().unwrap();
         match last_scope.values.entry(function_name.to_string()) {
@@ -216,7 +218,7 @@ impl SymbolTable {
                 let function_signature = FunctionSignature { id: *id, parameters_kind };
                 match self.functions.entry(function_signature) {
                     Entry::Vacant(entry) => { entry.insert(Function { index: function_index, result }); None },
-                    Entry::Occupied(_) => Some(SemanticError { kind: SemanticErrorType::DuplicateFunctionDefinition }),
+                    Entry::Occupied(_) => Some(SemanticErrorType::DuplicateFunctionDefinition),
                 }
             }
         }
@@ -226,10 +228,10 @@ impl SymbolTable {
         let function = FunctionSignature { id, parameters_kind: parameters_kind.clone() };
         match self.functions.get(&function) {
             Some(function_index) => Ok(*function_index),
-            None => Err(TypeError { kind: TypeErrorType::NoFunctionFound(parameters_kind) }),
+            None => todo!()// Err(TypeError { kind: TypeErrorType::NoFunctionFound(parameters_kind) }),
         }
     }
-    
+
     pub fn add_generic_type(&mut self, arguments: Vec<Kind>) -> usize {
         let index = self.generic_type.len();
         match self.generic_type.entry(arguments) {
@@ -240,8 +242,8 @@ impl SymbolTable {
             Entry::Occupied(entry) => *entry.get()
         }
     }
-    
-    pub fn resolve(&self, name: &str) -> Result<SymbolType, SemanticError> {
+
+    pub fn resolve(&self, name: &str) -> Result<SymbolType, SemanticErrorType> {
         for scope in self.scopes.iter().rev() {
             if let Some(symbol) = scope.values.get(name) {
                 return Ok(*symbol)
@@ -250,15 +252,15 @@ impl SymbolTable {
         if let Some(&index) = self.builtins.get(name) {
             return Ok(SymbolType::Builtin(index))
         }
-        Err(SemanticError { kind: SemanticErrorType::UndefinedIdentifier(name.into())})
+        Err(SemanticErrorType::UndefinedIdentifier(name.into()))
     }
 
-    pub fn resolve_type(&self, name: &str) -> Result<SymbolType, SemanticError> {
+    pub fn resolve_type(&self, name: &str) -> Result<SymbolType, SemanticErrorType> {
         for scope in self.scopes.iter().rev() {
             if let Some(symbol) = scope.types.get(name) {
                 return Ok(*symbol)
             }
         }
-        Err(SemanticError { kind: SemanticErrorType::UndefinedIdentifier(name.into())})
+        Err(SemanticErrorType::UndefinedIdentifier(name.into()))
     }
 }

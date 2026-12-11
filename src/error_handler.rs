@@ -1,4 +1,5 @@
 use std::{fmt, process::exit};
+use crate::builtins::Builtin;
 use crate::token::Token;
 use crate::value::{Kind, Tag, Value};
 
@@ -92,6 +93,7 @@ impl fmt::Display for LexicalError {
             LexicalErrorType::MissingClosingQuote(_) => 3,
             LexicalErrorType::MultipleUnderscores(_) => 4,
             LexicalErrorType::FloatRelativeReferences(_) => 5,
+            LexicalErrorType::InvalidUTF8Character => 6,
         };
         writeln!(formatter, "\x1b[31;1m[Error FSCC1{:0>3}]\x1b[0m {}", code, self.kind)?;
         write!(formatter, "\x1b[38;2;143;255;46m  --> Line: {} Column: {}\n\x1b[0m", self.line, self.column)
@@ -104,27 +106,19 @@ pub enum LexicalErrorType {
     DecimalPoints(String),
     MissingClosingQuote(String),
     MultipleUnderscores(String),
-    FloatRelativeReferences(String)
+    FloatRelativeReferences(String),
+    InvalidUTF8Character,
 }
 
 impl fmt::Display for LexicalErrorType {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::InvalidCharacter(character) => {
-                write!(formatter, "Invalid character: {}", character)
-            }
-            Self::DecimalPoints(number) => {
-                write!(formatter, "Multiple decimal points: {}", number)
-            }
-            Self::MissingClosingQuote(string) => {
-                write!(formatter, "Missing closing quote: {}", string)
-            }
-            Self::MultipleUnderscores(string) => {
-                write!(formatter, "A relative reference can only have one underscore: {}", string)
-            }
-            Self::FloatRelativeReferences(string) => {
-                write!(formatter, "Relative references cannot have x or y as floats: {}", string)
-            }
+            Self::InvalidCharacter(character) => write!(formatter, "Invalid character: {}", character),
+            Self::DecimalPoints(number) => write!(formatter, "Multiple decimal points: {}", number),
+            Self::MissingClosingQuote(string) => write!(formatter, "Missing closing quote: {}", string),
+            Self::MultipleUnderscores(string) => write!(formatter, "A relative reference can only have one underscore: {}", string),
+            Self::FloatRelativeReferences(string) => write!(formatter, "Relative references cannot have x or y as floats: {}", string),
+            Self::InvalidUTF8Character => write!(formatter, "Invalid UTF8 character"),
         }
     }
 }
@@ -236,6 +230,8 @@ impl fmt::Display for SyntaxErrorType {
 
 #[derive(Debug)]
 pub struct SemanticError {
+    pub line: usize,
+    pub column: usize,
     pub kind: SemanticErrorType
 }
 
@@ -253,7 +249,8 @@ impl fmt::Display for SemanticError {
             SemanticErrorType::MissingField { .. } => 9,
             SemanticErrorType::GenericArityMismatch { .. } => 10,
         };
-        writeln!(formatter, "\x1b[31;1m[Error FSCC5{:0>3}]\x1b[0m {}", code, self.kind)
+        writeln!(formatter, "\x1b[31;1m[Error FSCC5{:0>3}]\x1b[0m {}", code, self.kind)?;
+        write!(formatter, "\x1b[38;2;143;255;46m  --> Line: {} Column: {}\n\x1b[0m", self.line, self.column)
     }
 }
 
@@ -309,6 +306,10 @@ impl fmt::Display for RuntimeError {
             RuntimeErrorType::OutOfBounds(_, _) => 1,
             RuntimeErrorType::InsufficientOperands { .. } => 2,
             RuntimeErrorType::ParseError { .. } => 3,
+            RuntimeErrorType::ArityMismatch { .. } => 4,
+            RuntimeErrorType::NotSequence(_) => 5,
+            RuntimeErrorType::TypeMismatch { .. } => 6,
+            RuntimeErrorType::InvalidUnaryOperand(_) => 7,
         };
         writeln!(formatter, "\x1b[31;1m[Error FSCC7{:0>3}]\x1b[0m {}", code, self.kind)
     }
@@ -325,6 +326,17 @@ pub enum RuntimeErrorType {
         value: String,
         kind: Kind,
     },
+    ArityMismatch {
+        function: String,
+        expected_arity: usize,
+        found_arity: usize,
+    },
+    NotSequence(Value),
+    TypeMismatch {
+        expected_kind: Kind,
+        found_kind: Kind,
+    },
+    InvalidUnaryOperand(String),
 }
 
 impl fmt::Display for RuntimeErrorType {
@@ -333,12 +345,18 @@ impl fmt::Display for RuntimeErrorType {
             Self::OutOfBounds(start, end) => write!(formatter, "Stack out of bounds: start {} end {}", start, end),
             Self::InsufficientOperands { function, min_arity } => write!(formatter, "{} requires at least {} operand", function, min_arity),
             Self::ParseError { value, kind } => write!(formatter, "Cannot convert {} to {}", value, kind),
+            Self::ArityMismatch { function, expected_arity, found_arity } => write!(formatter, "{} expects {} arguments, but got {}", function, expected_arity, found_arity),
+            Self::NotSequence(station) => write!(formatter, "{} is not a sequence", station),
+            Self::TypeMismatch { expected_kind, found_kind } => write!(formatter, "Expected {} found {}", expected_kind, found_kind),
+            Self::InvalidUnaryOperand(message) => write!(formatter, "{}", message),
         }
     }
 }
 
 #[derive(Debug)]
 pub struct TypeError {
+    pub line: usize,
+    pub column: usize,
     pub kind: TypeErrorType
 }
 
@@ -352,12 +370,14 @@ impl fmt::Display for TypeError {
             TypeErrorType::AssignTypeMismatch { .. } => 5,
             TypeErrorType::ArityMismatch { .. } => 6,
             TypeErrorType::NotAFunction(_) => 7,
-            TypeErrorType::NoFunctionFound(_) => 8,
+            TypeErrorType::NoBuiltinFunctionFound { .. } => 8,
             TypeErrorType::NotAStruct(_) => 9,
             TypeErrorType::InvalidTypeError(_) => 10,
             TypeErrorType::TagMismatch { .. } => 11,
+            TypeErrorType::AmbiguousFunctionCall(_) => 12,
         };
-        writeln!(formatter, "\x1b[31;1m[Error FSCC8{:0>3}]\x1b[0m {}", code, self.kind)
+        writeln!(formatter, "\x1b[31;1m[Error FSCC8{:0>3}]\x1b[0m {}", code, self.kind)?;
+        write!(formatter, "\x1b[38;2;143;255;46m  --> Line: {} Column: {}\n\x1b[0m", self.line, self.column)
     }
 }
 
@@ -380,13 +400,17 @@ pub enum TypeErrorType {
         found_arity: usize,
     },
     NotAFunction(String),
-    NoFunctionFound(Vec<Kind>),
+    NoBuiltinFunctionFound {
+        arguments: Vec<Kind>,
+        function: Builtin,
+    },
     NotAStruct(String),
     InvalidTypeError(String),
     TagMismatch {
         expected_tag: Tag,
         found_tag: Tag,
     },
+    AmbiguousFunctionCall(u32),
 }
 
 impl fmt::Display for TypeErrorType {
@@ -394,14 +418,18 @@ impl fmt::Display for TypeErrorType {
         match self {
             Self::NotSequence(station) => write!(formatter, "{} is not a sequence", station),
             Self::TypeMismatch { expected_kind, found_kind } => write!(formatter, "Expected {} found {}", expected_kind, found_kind),
-            Self::InvalidOperand(message) | TypeErrorType::InvalidUnaryOperand(message) => write!(formatter, "{}", message),
+            Self::InvalidOperand(message) | Self::InvalidUnaryOperand(message) => write!(formatter, "{}", message),
             Self::AssignTypeMismatch { found_kind, expected_kind } => write!(formatter, "Type {} is not assignable to type {}", found_kind, expected_kind),
             Self::ArityMismatch { function, expected_arity, found_arity } => write!(formatter, "{} expects {} arguments, but got {}", function, expected_arity, found_arity),
             Self::NotAFunction(name) => write!(formatter, "{} is not a function", name),
-            Self::NoFunctionFound(arguments) => write!(formatter, "No function found that matches the given arguments kind: {:?}", arguments),
+            Self::NoBuiltinFunctionFound { arguments, function } => {
+                writeln!(formatter, "No function found that matches the given arguments kind: {:?}", arguments)?;
+                write!(formatter, "{}", function)
+            }
             Self::NotAStruct(name) => write!(formatter, "{} is not a struct", name),
             Self::InvalidTypeError(identifier) => write!(formatter, "{} is not a valid type", identifier),
-            Self::TagMismatch { found_tag, expected_tag } => write!(formatter, "Expected {} found {}", found_tag, expected_tag),
+            Self::TagMismatch { found_tag, expected_tag } => write!(formatter, "Expected {} found {}", expected_tag, found_tag),
+            Self::AmbiguousFunctionCall(index) => write!(formatter, "Function {} has ambiguous call", index),
         }
     }
 }

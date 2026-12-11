@@ -8,15 +8,28 @@ pub struct ConditionBranch<N> {
 
 #[derive(Debug, Clone)]
 pub enum TypeExpression {
-    Primitive(String),
+    Primitive {
+        name: String,
+        start: usize,
+        end: usize,
+    },
     Generic {
         name: String,
         arguments: Vec<TypeExpression>,
+        start: usize,
+        end: usize,
     },
 }
 
 #[derive(Debug)]
-pub enum Node {
+pub struct Node {
+    pub start: usize,
+    pub end: usize,
+    pub kind: NodeType,
+}
+
+#[derive(Debug)]
+pub enum NodeType {
     Literal(LightValue),
     HeavyLiteral(Value),
     Apply {
@@ -56,7 +69,18 @@ pub enum Node {
 }
 
 #[derive(Debug)]
-pub enum ResolvedNode {
+pub struct ResolvedNode {
+    pub start: usize,
+    pub end: usize,
+    pub kind: ResolvedType,
+}
+
+impl ResolvedNode {
+    pub fn into_typed_node(self, kind: TypedType) -> TypedNode { TypedNode { start: self.start, end: self.end, kind } }
+}
+
+#[derive(Debug)]
+pub enum ResolvedType {
     Literal(LightValue),
     HeavyLiteral(Value),
     BuiltinCall {
@@ -98,7 +122,14 @@ pub enum ResolvedNode {
 }
 
 #[derive(Debug)]
-pub enum TypedNode {
+pub struct TypedNode {
+    pub start: usize,
+    pub end: usize,
+    pub kind: TypedType,
+}
+
+#[derive(Debug)]
+pub enum TypedType {
     Literal(LightValue),
     HeavyLiteral(Value),
     BuiltinCall {

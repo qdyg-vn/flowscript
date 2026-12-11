@@ -1,26 +1,26 @@
-use crate::error_handler::{Error, RuntimeError, RuntimeErrorType, TypeError, TypeErrorType};
+use crate::error_handler::{Error, RuntimeError, RuntimeErrorType, TypeErrorType};
 use crate::value::{Kind, Tag, Value};
 
 pub fn length(arguments: Vec<Value>) -> Result<Value, Error> {
     if arguments.len() != 1 {
-        return Err(TypeError{ kind: TypeErrorType::ArityMismatch { function: "length".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
+        return Err(RuntimeError{ kind: RuntimeErrorType::ArityMismatch { function: "length".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
     }
     match &arguments[0] {
         Value::Array(array) => Ok(Value::Integer(array.len() as i64)),
         Value::String(string) => Ok(Value::Integer(string.len() as i64)),
-        something => Err(TypeError { kind: TypeErrorType::NotSequence(something.clone())}.into())
+        something => Err(RuntimeError{ kind: RuntimeErrorType::NotSequence(something.clone())}.into())
     }
 }
 
-pub fn check_push(generic_type: &[Vec<Kind>], arguments: &[Kind]) -> Result<Kind, Error> {
+pub fn check_push(generic_type: &[Vec<Kind>], arguments: &[Kind]) -> Result<Kind, TypeErrorType> {
     let (collection, elements) = arguments.split_first().unwrap();
     let expected_kind = match collection {
         Kind::Array(index) => generic_type[*index as usize][0],
-        something_else => return Err(TypeError { kind: TypeErrorType::TagMismatch { expected_tag: Tag::Array, found_tag: something_else.to_tag()} }.into()),
+        something_else => return Err(TypeErrorType::TagMismatch { expected_tag: Tag::Array, found_tag: something_else.to_tag()}),
     };
     for &element in elements {
         if expected_kind != element {
-            return Err(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind, found_kind: element } }.into())
+            return Err(TypeErrorType::TypeMismatch { expected_kind, found_kind: element })
         }
     }
     Ok(expected_kind)
@@ -33,7 +33,7 @@ pub fn push(mut arguments: Vec<Value>) -> Result<Value, Error> {
     let value = arguments.remove(0);
     let mut array = match value {
         Value::Array(array) => array,
-        something_else => return Err(TypeError { kind: TypeErrorType::NotSequence(something_else.clone()) }.into())
+        something_else => return Err(RuntimeError{ kind: RuntimeErrorType::NotSequence(something_else.clone()) }.into())
     };
     arguments.into_iter().for_each(|element| array.push(element));
     Ok(Value::Array(array))
@@ -41,12 +41,12 @@ pub fn push(mut arguments: Vec<Value>) -> Result<Value, Error> {
 
 pub fn pop(mut arguments: Vec<Value>) -> Result<Value, Error> {
     if arguments.len() != 1 {
-        return Err(TypeError { kind: TypeErrorType::ArityMismatch { function: "pop".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
+        return Err(RuntimeError{ kind: RuntimeErrorType::ArityMismatch { function: "pop".to_string(), expected_arity: 1, found_arity: arguments.len() } }.into())
     }
     let value = arguments.pop().unwrap();
     let mut array = match value {
         Value::Array(array) => array,
-        something_else => return Err(TypeError { kind: TypeErrorType::NotSequence(something_else.clone()) }.into())
+        something_else => return Err(RuntimeError{ kind: RuntimeErrorType::NotSequence(something_else.clone()) }.into())
     };
     array.pop();
     Ok(Value::Array(array))

@@ -1,4 +1,4 @@
-use crate::error_handler::{Error, RuntimeError, RuntimeErrorType, TypeError, TypeErrorType};
+use crate::error_handler::{Error, RuntimeError, RuntimeErrorType};
 use crate::value::Value;
 
 pub fn equal(arguments: Vec<Value>) -> Result<Value, Error> {
@@ -11,7 +11,7 @@ pub fn equal(arguments: Vec<Value>) -> Result<Value, Error> {
             (Value::Boolean(a), Value::Boolean(b)) => a == b,
             (Value::Integer(a), Value::Integer(b)) => a == b,
             (Value::Float(a), Value::Float(b)) => a == b,
-            _ => return Err(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
+            _ => return Err(RuntimeError{ kind: RuntimeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
         };
         if !is_equal {
             return Ok(Value::Boolean(false))
@@ -29,7 +29,7 @@ pub fn lower_than(arguments: Vec<Value>) -> Result<Value, Error> {
             (Value::String(a), Value::String(b)) => a < b,
             (Value::Float(a), Value::Float(b)) => a < b,
             (Value::Integer(a), Value::Integer(b)) => a < b,
-            _ => return Err(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
+            _ => return Err(RuntimeError{ kind: RuntimeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
         };
         if !is_lower_than {
             return Ok(Value::Boolean(false))
@@ -47,7 +47,7 @@ pub fn greater_than(arguments: Vec<Value>) -> Result<Value, Error> {
             (Value::String(a), Value::String(b)) => a > b,
             (Value::Float(a), Value::Float(b)) => a > b,
             (Value::Integer(a), Value::Integer(b)) => a > b,
-            _ => return Err(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
+            _ => return Err(RuntimeError{ kind: RuntimeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
         };
         if !is_greater_than {
             return Ok(Value::Boolean(false))
@@ -65,7 +65,7 @@ pub fn lower_than_or_equal(arguments: Vec<Value>) -> Result<Value, Error> {
             (Value::String(a), Value::String(b)) => a <= b,
             (Value::Float(a), Value::Float(b)) => a <= b,
             (Value::Integer(a), Value::Integer(b)) => a <= b,
-            _ => return Err(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
+            _ => return Err(RuntimeError{ kind: RuntimeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
         };
         if !is_lower_than {
             return Ok(Value::Boolean(false))
@@ -83,7 +83,7 @@ pub fn greater_than_or_equal(arguments: Vec<Value>) -> Result<Value, Error> {
             (Value::String(a), Value::String(b)) => a >= b,
             (Value::Float(a), Value::Float(b)) => a >= b,
             (Value::Integer(a), Value::Integer(b)) => a >= b,
-            _ => return Err(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
+            _ => return Err(RuntimeError{ kind: RuntimeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
         };
         if !is_greater_than_or_equal {
             return Ok(Value::Boolean(false))
@@ -102,7 +102,7 @@ pub fn not_equal(arguments: Vec<Value>) -> Result<Value, Error> {
             (Value::Boolean(a), Value::Boolean(b)) => a != b,
             (Value::Integer(a), Value::Integer(b)) => a != b,
             (Value::Float(a), Value::Float(b)) => a != b,
-            _ => return Err(TypeError { kind: TypeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
+            _ => return Err(RuntimeError{ kind: RuntimeErrorType::TypeMismatch { expected_kind: a.get_kind(), found_kind: b.get_kind() } }.into())
         };
         if !is_not_equal {
             return Ok(Value::Boolean(false))
