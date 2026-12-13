@@ -1,7 +1,8 @@
 use crate::builtins::BUILTIN_TABLE;
-use crate::error_handler::{SemanticErrorType, TypeError, TypeErrorType};
+use crate::error_handler::{SemanticErrorType, TypeErrorType};
 use std::collections::{hash_map::Entry, HashMap};
-use crate::value::Kind;
+use std::fmt;
+use crate::value::{get_kind_display, Kind, KindDisplay};
 
 #[derive(Debug, Hash, Eq, PartialEq)]
 struct FunctionSignature {
@@ -15,8 +16,29 @@ pub struct Function {
     pub result: Kind,
 }
 
+#[derive(Debug, Clone)]
+pub struct FunctionInformation {
+    pub id: u32,
+    pub parameter_displays: Vec<KindDisplay>,
+    pub result_display: KindDisplay,
+}
+
+impl fmt::Display for FunctionInformation {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "(")?;
+        for (index, kind) in self.parameter_displays.iter().enumerate() {
+            if index > 0 {
+                write!(f, ", ")?;
+            }
+            write!(f, "{}", kind)?;
+        }
+        write!(f, "): {}", self.result_display)
+    }
+}
+
 #[derive(Debug)]
-struct Structure {
+pub struct Structure {
+    pub name: String,
     field_kind_indices: HashMap<String, u8>,
     field_kinds: Vec<Kind>,
     fields_offset: Vec<u16>,
@@ -26,6 +48,11 @@ struct Structure {
 pub struct RelativeReference {
     pub index_in_stations: u16,
     pub variable_index: u32,
+}
+
+#[derive(Debug, Clone, Hash, Eq, PartialEq)]
+pub struct GenericType {
+    pub elements: Vec<Kind>
 }
 
 #[derive(Debug, Default)]
@@ -52,9 +79,10 @@ pub struct SymbolTable {
     scopes: Vec<Scope>,
     pub all_variable: Vec<Kind>,
     functions: HashMap<FunctionSignature, Function>,
-    structures: Vec<Structure>,
-    pub generic_type_indices: HashMap<Vec<Kind>, usize>,
-    pub generic_types: Vec<Vec<Kind>>,
+    function_list: Vec<FunctionInformation>, // for error handler only
+    pub structures: Vec<Structure>,
+    pub generic_type_indices: HashMap<GenericType, usize>,
+    pub generic_types: Vec<GenericType>,
     pub pipeline: Vec<RelativeReference>,
 }
 
@@ -115,7 +143,7 @@ impl SymbolTable {
         match last_scope.types.entry(name.to_string()) {
             Entry::Vacant(entry) => {
                 let index = self.structures.len() as u16;
-                self.structures.push(Structure { field_kind_indices, field_kinds, fields_offset });
+                self.structures.push(Structure { name: name.to_string(), field_kind_indices, field_kinds, fields_offset });
                 let new_symbol = SymbolType::Structure(index);
                 entry.insert(new_symbol);
                 None
@@ -183,7 +211,7 @@ impl SymbolTable {
         for (index, field_kind) in field_kind_indices.iter().zip(field_kinds) {
             let expected_kind = structure.field_kinds[*index as usize];
             if expected_kind != *field_kind {
-                errors.push(TypeErrorType::TypeMismatch { expected_kind, found_kind: *field_kind })
+                errors.push(TypeErrorType::TypeMismatch { expected_kind: self.get_kind_display(expected_kind), found_kind: self.get_kind_display(*field_kind) })
             }
         }
         errors
@@ -204,41 +232,54 @@ impl SymbolTable {
 
     pub fn add_function(&mut self, function_name: &str, parameters_kind: Vec<Kind>, result: Kind) -> Option<SemanticErrorType> {
         let function_index = self.functions.len() as u32;
+        let parameter_displays = parameters_kind.iter().map(|&kind| self.get_kind_display(kind)).collect();
+        let result_display = self.get_kind_display(result);
         let last_scope = self.scopes.last_mut().unwrap();
         match last_scope.values.entry(function_name.to_string()) {
             Entry::Vacant(entry) => {
-                let function_signature = FunctionSignature { id: function_index, parameters_kind };
+                let function_signature = FunctionSignature { id: function_index, parameters_kind: parameters_kind.clone() };
                 let function = Function { index: function_index, result };
+                let function_information = FunctionInformation { id: function_index, parameter_displays, result_display };
                 self.functions.insert(function_signature, function);
+                self.function_list.push(function_information);
                 let new_symbol = SymbolType::Function(function_index);
                 entry.insert(new_symbol);
                 None
             }
             Entry::Occupied(entry) => {
                 let SymbolType::Function(id) = entry.get() else { todo!() };
-                let function_signature = FunctionSignature { id: *id, parameters_kind };
+                let function_signature = FunctionSignature { id: *id, parameters_kind: parameters_kind.clone() };
                 match self.functions.entry(function_signature) {
-                    Entry::Vacant(entry) => { entry.insert(Function { index: function_index, result }); None },
+                    Entry::Vacant(entry) => {
+                        entry.insert(Function { index: function_index, result });
+                        self.function_list.push(FunctionInformation { id: *id, parameter_displays, result_display });
+                        None
+                    },
                     Entry::Occupied(_) => Some(SemanticErrorType::DuplicateFunctionDefinition),
                 }
             }
         }
     }
 
-    pub fn find_function(&self, id: u32, parameters_kind: Vec<Kind>) -> Result<Function, TypeError> {
+    pub fn find_function(&self, name: String, id: u32, parameters_kind: Vec<Kind>) -> Result<Function, TypeErrorType> {
         let function = FunctionSignature { id, parameters_kind: parameters_kind.clone() };
         match self.functions.get(&function) {
             Some(function_index) => Ok(*function_index),
-            None => todo!()// Err(TypeError { kind: TypeErrorType::NoFunctionFound(parameters_kind) }),
+            None => {
+                let signatures = self.function_list.iter().filter(|function| function.id == id).cloned().collect();
+                let parameter_displays = parameters_kind.into_iter().map(|kind| self.get_kind_display(kind)).collect();
+                Err(TypeErrorType::NoFunctionFound { name, arguments: parameter_displays, signatures } )
+            },
         }
     }
 
-    pub fn add_generic_type(&mut self, arguments: Vec<Kind>) -> usize {
+    pub fn add_generic_type(&mut self, elements: Vec<Kind>) -> usize {
+        let generic_type = GenericType { elements };
         let index = self.generic_types.len();
-        match self.generic_type_indices.entry(arguments.clone()) {
+        match self.generic_type_indices.entry(generic_type.clone()) {
             Entry::Vacant(entry) => {
                 entry.insert(index);
-                self.generic_types.push(arguments);
+                self.generic_types.push(generic_type);
                 index
             }
             Entry::Occupied(entry) => *entry.get()
@@ -264,5 +305,9 @@ impl SymbolTable {
             }
         }
         Err(SemanticErrorType::UndefinedIdentifier(name.into()))
+    }
+
+    pub fn get_kind_display(&self, kind: Kind) -> KindDisplay {
+        get_kind_display(&self.structures, &self.generic_types, kind)
     }
 }

@@ -139,7 +139,7 @@ impl Resolver {
                     Ok(SymbolType::Builtin(index)) => ResolvedType::BuiltinCall { index, arguments: self.solve(arguments, ast, station_context) },
                     Ok(SymbolType::Function(function_index)) => {
                         let arguments = self.solve(arguments, ast, station_context);
-                        ResolvedType::Call { arguments, function_index }
+                        ResolvedType::Call { operator, arguments, function_index }
                     },
                     Ok(_) => { self.type_error_pusher(station.start, TypeErrorType::NotAFunction(operator)); return; },
                     Err(error_type) => { self.semantic_error_pusher(station.start, error_type); return; },
@@ -201,7 +201,7 @@ impl Resolver {
                 child_ast.nodes = body;
                 self.symbol_table.pop_scope();
                 let Ok(SymbolType::Function(function_id)) = self.symbol_table.resolve(&operator) else { return; };
-                let function = self.symbol_table.find_function(function_id, parameters_kind).unwrap();
+                let function = self.symbol_table.find_function(operator, function_id, parameters_kind).unwrap();
                 let result = match self.get_kind(result_kind_name) {
                     Ok(kind) => kind,
                     Err(error) => { self.error_handler.push_error(error); return; },
@@ -296,23 +296,19 @@ impl Resolver {
             "string" => Ok(Kind::String),
             struct_name => match self.symbol_table.resolve_type(struct_name) {
                 Ok(SymbolType::Structure(index)) => Ok(Kind::Struct(index)),
-                _ => Err(self.make_type_error(start, TypeErrorType::InvalidTypeError(name.to_string()))),
+                _ => Err(self.make_type_error(start, TypeErrorType::InvalidTypeError(name))),
             }
         }
     }
 
     fn get_generic_kind(&mut self, kind: TypeExpression) -> Result<Kind, Error> {
-        let TypeExpression::Generic { name, arguments, start, .. } = kind else { unreachable!() };
-        match name.as_str() {
-            "array" => {
-                if arguments.len() != 1 {
-                    return Err(self.make_semantic_error(start, SemanticErrorType::GenericArityMismatch { name, expected_arity: 1, found_arity: arguments.len() }));
-                }
-                let arguments_kind = arguments.into_iter().map(|argument| self.get_kind(argument)).collect::<Result<_, _>>()?;
-                let index = self.symbol_table.add_generic_type(arguments_kind) as u16;
+        match kind {
+            TypeExpression::Generic { arguments, .. } => {
+                let argument_kinds = arguments.into_iter().map(|argument| self.get_kind(argument)).collect::<Result<Vec<_>, _>>()?;
+                let index = self.symbol_table.add_generic_type(argument_kinds) as u16;
                 Ok(Kind::Array(index))
             },
-            _ => Err(self.make_type_error(start, TypeErrorType::InvalidTypeError(name)))
+            _ => unreachable!()
         }
     }
 

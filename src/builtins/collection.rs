@@ -1,5 +1,6 @@
 use crate::error_handler::{Error, RuntimeError, RuntimeErrorType, TypeErrorType};
-use crate::value::{Kind, Tag, Value};
+use crate::symbol_table::{GenericType, Structure};
+use crate::value::{get_kind_display, Kind, Tag, Value};
 
 pub fn length(arguments: Vec<Value>) -> Result<Value, Error> {
     if arguments.len() != 1 {
@@ -12,18 +13,21 @@ pub fn length(arguments: Vec<Value>) -> Result<Value, Error> {
     }
 }
 
-pub fn check_push(generic_type: &[Vec<Kind>], arguments: &[Kind]) -> Result<Kind, TypeErrorType> {
+pub fn check_push(structures: &[Structure], generic_types: &[GenericType], arguments: &[Kind]) -> Result<Kind, TypeErrorType> {
     if arguments.len() < 2 {
         return Err(TypeErrorType::InsufficientOperands { function: "push".to_string(), min_arity: 2 });
     }
     let (collection, elements) = arguments.split_first().unwrap();
     let expected_kind = match collection {
-        Kind::Array(index) => generic_type[*index as usize][0],
+        Kind::Array(index) => {
+            let generic_type = &generic_types[*index as usize];
+            generic_type.elements[0]
+        },
         something_else => return Err(TypeErrorType::TagMismatch { expected_tag: Tag::Array, found_tag: something_else.to_tag()}),
     };
     for &element in elements {
         if expected_kind != element {
-            return Err(TypeErrorType::TypeMismatch { expected_kind, found_kind: element })
+            return Err(TypeErrorType::TypeMismatch { expected_kind: get_kind_display(structures, generic_types, expected_kind), found_kind: get_kind_display(structures, generic_types, element) })
         }
     }
     Ok(expected_kind)

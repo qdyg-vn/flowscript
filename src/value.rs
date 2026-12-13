@@ -2,12 +2,35 @@ use std::cell::RefCell;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
+use crate::symbol_table::{GenericType, Structure};
 
 pub const BOOLEAN_SIZE: usize = 1;
 pub const FLOAT_SIZE: usize = 8;
 pub const INTEGER_SIZE: usize = 8;
 pub const INDEX_SIZE: usize = 4;
 pub const NIL_SIZE: usize = 0;
+
+pub type KindDisplay = String;
+
+pub fn get_kind_display(structures: &[Structure], generic_types: &[GenericType], kind: Kind) -> KindDisplay {
+    match kind {
+        Kind::Nil => "nil".to_string(),
+        Kind::Boolean => "boolean".to_string(),
+        Kind::Float => "float".to_string(),
+        Kind::Integer => "integer".to_string(),
+        Kind::String => "string".to_string(),
+        Kind::Struct(index) => structures[index as usize].name.clone(),
+        Kind::Array(index) => {
+            let mut display = String::from("array[");
+            let elements = &generic_types[index as usize].elements;
+            let element_displays: Vec<KindDisplay> = elements.iter().map(|&kind| get_kind_display(structures, generic_types, kind)).collect();
+            display.push_str(&element_displays.join(","));
+            display.push(']');
+            display
+        },
+        _ => unreachable!()
+    }
+}
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -104,13 +127,13 @@ impl Kind {
 
     pub fn to_tag(&self) -> Tag {
         match self {
-            Kind::Boolean => Tag::Boolean,
-            Kind::Float => Tag::Float,
-            Kind::Integer => Tag::Integer,
-            Kind::String => Tag::String,
-            Kind::Array(_) => Tag::Array,
-            Kind::Struct(_) => Tag::Struct,
-            Kind::Nil => Tag::Nil,
+            Self::Boolean => Tag::Boolean,
+            Self::Float => Tag::Float,
+            Self::Integer => Tag::Integer,
+            Self::String => Tag::String,
+            Self::Array(_) => Tag::Array,
+            Self::Struct(_) => Tag::Struct,
+            Self::Nil => Tag::Nil,
             _ => unreachable!(),
         }
     }

@@ -88,6 +88,7 @@ pub enum ResolvedType {
         arguments: Vec<ResolvedNode>,
     },
     Call {
+        operator: String,
         arguments: Vec<ResolvedNode>,
         function_index: u32,
     },

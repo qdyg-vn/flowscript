@@ -13,6 +13,7 @@ use compare::{equal, lower_than, greater_than, lower_than_or_equal, greater_than
 use collection::{length, push, pop};
 use crate::builtins::collection::check_push;
 use crate::error_handler::{Error, TypeErrorType};
+use crate::symbol_table::{GenericType, Structure};
 
 #[derive(Copy, Clone, Debug)]
 pub enum BuiltinFunction {
@@ -69,7 +70,7 @@ impl fmt::Display for Signature {
 #[derive(Debug, Copy, Clone)]
 pub enum TypeCheck {
     Normal,
-    Custom(fn(&[Vec<Kind>], &[Kind]) -> Result<Kind, TypeErrorType>),
+    Custom(fn(&[Structure], &[GenericType], &[Kind]) -> Result<Kind, TypeErrorType>),
 }
 
 pub const BUILTIN_TABLE: &[Builtin] = &[

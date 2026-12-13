@@ -1,7 +1,8 @@
 use std::{fmt, process::exit};
 use crate::builtins::Builtin;
+use crate::symbol_table::FunctionInformation;
 use crate::token::Token;
-use crate::value::{Kind, Tag, Value};
+use crate::value::{Kind, KindDisplay, Tag, Value};
 
 #[derive(Default)]
 pub struct ErrorHandler {
@@ -376,6 +377,7 @@ impl fmt::Display for TypeError {
             TypeErrorType::TagMismatch { .. } => 11,
             TypeErrorType::AmbiguousFunctionCall(_) => 12,
             TypeErrorType::InsufficientOperands { .. } => 13,
+            TypeErrorType::NoFunctionFound { .. } => 14,
         };
         writeln!(formatter, "\x1b[31;1m[Error FSCC8{:0>3}]\x1b[0m {}", code, self.kind)?;
         write!(formatter, "\x1b[38;2;143;255;46m  --> Line: {} Column: {}\n\x1b[0m", self.line, self.column)
@@ -386,14 +388,14 @@ impl fmt::Display for TypeError {
 pub enum TypeErrorType {
     NotSequence(Value),
     TypeMismatch {
-        expected_kind: Kind,
-        found_kind: Kind,
+        expected_kind: KindDisplay,
+        found_kind: KindDisplay,
     },
     InvalidOperand(String),
     InvalidUnaryOperand(String),
     AssignTypeMismatch {
-        found_kind: Kind,
-        expected_kind: Kind,
+        found_kind: KindDisplay,
+        expected_kind: KindDisplay,
     },
     ArityMismatch {
         function: String,
@@ -402,7 +404,7 @@ pub enum TypeErrorType {
     },
     NotAFunction(String),
     NoBuiltinFunctionFound {
-        arguments: Vec<Kind>,
+        arguments: Vec<KindDisplay>,
         function: Builtin,
     },
     NotAStruct(String),
@@ -415,6 +417,11 @@ pub enum TypeErrorType {
     InsufficientOperands {
         function: String,
         min_arity: usize,
+    },
+    NoFunctionFound {
+        name: String,
+        arguments: Vec<KindDisplay>,
+        signatures: Vec<FunctionInformation>,
     },
 }
 
@@ -444,6 +451,24 @@ impl fmt::Display for TypeErrorType {
             Self::TagMismatch { found_tag, expected_tag } => write!(formatter, "Expected {} found {}", expected_tag, found_tag),
             Self::AmbiguousFunctionCall(index) => write!(formatter, "Function {} has ambiguous call", index),
             Self::InsufficientOperands { function, min_arity } => write!(formatter, "{} requires at least {} operand", function, min_arity),
+            Self::NoFunctionFound { name, arguments, signatures } => {
+                write!(formatter, "No function found that matches the given argument kinds: ")?;
+                write!(formatter, "(")?;
+                for (index, element) in arguments.iter().enumerate() {
+                    if index > 0 {
+                        write!(formatter, ", ")?;
+                    }
+                    write!(formatter, "{}", element)?;
+                }
+                writeln!(formatter, ")")?;
+                for (index, signature) in signatures.iter().enumerate() {
+                    if index > 0 {
+                        writeln!(formatter)?;
+                    }
+                    write!(formatter, "fun {} {}", name, signature)?
+                }
+                Ok(())
+            }
         }
     }
 }
