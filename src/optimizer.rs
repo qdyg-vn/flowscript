@@ -19,6 +19,10 @@ impl Optimizer {
     }
 
     fn optimize(&mut self, stations: &mut Vec<ResolvedNode>) {
+        let return_index = stations.iter().position(|station| matches!(station.kind, ResolvedType::Return(_))).map(|index| index + 1);
+        if let Some(index) = return_index {
+            stations.truncate(index);
+        }
         for station in stations {
             self.optimize_node(station)
         }

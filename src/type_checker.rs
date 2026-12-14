@@ -96,6 +96,9 @@ impl TypeChecker {
                 TypedType::Assignment(index, expected_kind)
             }
             ResolvedType::DefineFunction { function_index, body, result } => {
+                if result != Kind::Nil && !body.nodes.iter().any(|node| matches!(node.kind, ResolvedType::Return(_))) {
+                    self.error_handler.push_error(self.make_type_error(station.start, TypeErrorType::TypeMismatch { expected_kind: self.symbol_table.get_kind_display(result), found_kind: self.symbol_table.get_kind_display(Kind::Nil) }))
+                }
                 let child_typed_stations = Vec::with_capacity(body.nodes.len());
                 TypedType::DefineFunction {
                     function_index,

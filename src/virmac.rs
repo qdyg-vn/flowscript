@@ -172,11 +172,11 @@ impl VirMac {
                 let start = call_frame.stack_position - count as usize;
                 let mut array = Vec::new();
                 self.push_light_value_into_array(&stack[start..call_frame.stack_position], &mut array);
-                let index = self.memory.from_space.len();
                 let array_length_bytes = array.len().to_le_bytes();
                 self.memory.allocate(array_length_bytes.len() + array.len(), stack);
                 self.memory.push_to_heap(&array_length_bytes);
                 self.memory.push_to_heap(&array);
+                let index = self.memory.from_space.len();
                 stack[start] = LightValue::ArrayPointer(index as u32);
                 call_frame.stack_position = start + 1;
                 call_frame.instruction_position += Bytecode::ARRAY_SIZE;
@@ -323,13 +323,13 @@ impl VirMac {
             },
             Bytecode::STRUCT_INSTANTIATION => {
                 let fields_count = self.memory.functions[call_frame.instruction_position + 1];
-                let index = self.memory.from_space.len();
                 let mut structure = Vec::new();
                 self.push_light_value_into_array(&stack[call_frame.stack_position - fields_count as usize..call_frame.stack_position], &mut structure);
                 let struct_length_bytes = structure.len().to_le_bytes();
                 self.memory.allocate(struct_length_bytes.len() + structure.len(), stack);
                 self.memory.push_to_heap(&struct_length_bytes);
                 self.memory.push_to_heap(&structure);
+                let index = self.memory.from_space.len();
                 stack[call_frame.stack_position - fields_count as usize] = LightValue::StructPointer(index as u32);
                 call_frame.stack_position -= fields_count as usize - 1;
                 call_frame.instruction_position += Bytecode::STRUCT_INSTANTIATION_SIZE;
@@ -429,11 +429,13 @@ impl VirMac {
                 Tag::STRING_POINTER => {
                     let index = u32::from_le_bytes(self.memory.from_space[*start + 1..=*start + 4].try_into().unwrap());
                     let string = self.get_string_in_permanent_space(index as usize);
+                    *start += LightValue::STRING_POINTER_SIZE;
                     Value::String(string)
                 },
                 Tag::STRING_HEAP_POINTER => {
                     let index = u32::from_le_bytes(self.memory.from_space[*start + 1..=*start + 4].try_into().unwrap());
                     let string = self.get_string_in_heap(index as usize);
+                    *start += LightValue::STRING_POINTER_SIZE;
                     Value::String(string)
                 },
                 Tag::ARRAY => {
@@ -443,6 +445,7 @@ impl VirMac {
                 },
                 Tag::ARRAY_POINTER => {
                     let index = u32::from_le_bytes(self.memory.from_space[*start + 1..=*start + 4].try_into().unwrap());
+                    *start += LightValue::ARRAY_POINTER_SIZE;
                     Value::Array(self.get_array(&mut (index as usize)))
                 },
                 Tag::STRUCT => {
@@ -452,6 +455,7 @@ impl VirMac {
                 },
                 Tag::STRUCT_POINTER => {
                     let index = u32::from_le_bytes(self.memory.from_space[*start + 1..=*start + 4].try_into().unwrap());
+                    *start += LightValue::STRUCT_POINTER_SIZE;
                     Value::Struct(self.get_array(&mut (index as usize)))
                 },
                 _ => unreachable!()
@@ -481,32 +485,32 @@ impl VirMac {
             Value::Float(float) => LightValue::Float(float),
             Value::Integer(integer) => LightValue::Integer(integer),
             Value::String(string) => {
-                let index = self.memory.from_space.len();
                 let string_bytes = string.into_bytes();
                 let string_length_bytes = string_bytes.len().to_le_bytes();
                 self.memory.allocate(string_length_bytes.len() + string_bytes.len(), stack);
                 self.memory.push_to_heap(&string_length_bytes);
                 self.memory.push_to_heap(&string_bytes);
+                let index = self.memory.from_space.len();
                 LightValue::StringHeapPointer(index as u32)
             },
             Value::Array(array) => {
-                let index = self.memory.from_space.len();
                 let mut byte_array = Vec::new();
                 self.push_value_into_array(array, &mut byte_array);
                 let array_length_bytes = byte_array.len().to_le_bytes();
                 self.memory.allocate(array_length_bytes.len() + byte_array.len(), stack);
                 self.memory.push_to_heap(&array_length_bytes);
                 self.memory.push_to_heap(&byte_array);
+                let index = self.memory.from_space.len();
                 LightValue::ArrayPointer(index as u32)
             },
             Value::Struct(fields) => {
-                let index = self.memory.from_space.len();
                 let mut structure = Vec::new();
                 self.push_value_into_array(fields, &mut structure);
                 let struct_length_bytes = structure.len().to_le_bytes();
                 self.memory.allocate(struct_length_bytes.len() + structure.len(), stack);
                 self.memory.push_to_heap(&struct_length_bytes);
                 self.memory.push_to_heap(&structure);
+                let index = self.memory.from_space.len();
                 LightValue::StructPointer(index as u32)
             }
         }

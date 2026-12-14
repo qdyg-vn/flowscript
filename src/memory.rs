@@ -61,7 +61,7 @@ impl Memory {
         let mut indices = Vec::new();
         for (value_index, value) in stack.iter().enumerate() {
             match value {
-                LightValue::StringHeapPointer(index) | LightValue::ArrayPointer(index) => {
+                LightValue::StringHeapPointer(index) | LightValue::ArrayPointer(index) | LightValue::StructPointer(index) => {
                     pointers.push(*index as usize);
                     indices.push(value_index);
                 },
@@ -80,6 +80,7 @@ impl Memory {
             self.free_pointer += 8 + length as usize;
         };
         std::mem::swap(&mut self.from_space, &mut self.to_space);
+        self.to_space.clear();
         self.allocated_bytes = self.free_pointer;
         self.free_pointer = 0;
         new_pointers

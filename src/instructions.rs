@@ -1,4 +1,4 @@
-use crate::value::{Kind, LightValue};
+use crate::value::{Kind, LightValue, BOOLEAN_SIZE, NIL_SIZE, FLOAT_SIZE, INTEGER_SIZE, INDEX_SIZE};
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +91,40 @@ pub enum Instruction {
     LessThan(u16, Kind),
     StructInstantiation(u8),
     FieldAccess(u16),
+}
+
+impl Instruction {
+    pub fn get_byte_size(&self) -> usize {
+        match self {
+            Self::Call(_) => Bytecode::CALL_SIZE,
+            Self::BuiltinCall(_, _) => Bytecode::BUILTIN_CALL_SIZE,
+            Self::Load(value) => Bytecode::LOAD_SIZE + match value {
+                LightValue::Boolean(_) => BOOLEAN_SIZE,
+                LightValue::Nil => NIL_SIZE,
+                LightValue::Float(_) => FLOAT_SIZE,
+                LightValue::Integer(_) => INTEGER_SIZE,
+                _ => unreachable!()
+            },
+            Self::HeavyLoad(_, _) => Bytecode::LOAD_SIZE + INDEX_SIZE,
+            Self::LoadVariable(_) => Bytecode::LOAD_VARIABLE_SIZE,
+            Self::Jump(_) => Bytecode::JUMP_SIZE,
+            Self::JumpIfFalse(_) => Bytecode::JUMP_IF_FALSE_SIZE,
+            Self::RelativeReference(_, _) => Bytecode::RELATIVE_REFERENCE_SIZE,
+            Self::Return => Bytecode::RETURN_SIZE,
+            Self::Store(_) => Bytecode::STORE_SIZE,
+            Self::StationCapture(_) => Bytecode::STATION_CAPTURE_SIZE,
+            Self::Array(_) => Bytecode::ARRAY_SIZE,
+            Self::Not => Bytecode::NOT_SIZE,
+            Self::Reverse(_) => Bytecode::REVERSE_SIZE,
+            Self::Add(_, _) => Bytecode::ADD_SIZE,
+            Self::Minus(_, _) => Bytecode::MINUS_SIZE,
+            Self::Multiply(_, _) => Bytecode::MULTIPLY_SIZE,
+            Self::Equal(_, _) => Bytecode::EQUAL_SIZE,
+            Self::LessThan(_, _) => Bytecode::LESS_THAN_SIZE,
+            Self::StructInstantiation(_) => Bytecode::STRUCT_INSTANTIATION_SIZE,
+            Self::FieldAccess(_) => Bytecode::FIELD_ACCESS_SIZE,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Eq, PartialEq)]

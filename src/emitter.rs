@@ -1,6 +1,7 @@
 use crate::constants_pool::ConstantsPool;
 use crate::instructions::{Chunk, Instruction};
 use crate::node::{ConditionBranch, TypedAST, TypedNode, TypedType};
+use crate::value::{Kind, LightValue};
 
 pub struct Emitter {
     constants_pool: ConstantsPool,
@@ -48,9 +49,14 @@ impl Emitter {
             TypedType::StationCapture(index, _) => chunk.instructions.push(Instruction::StationCapture(index)),
             TypedType::Assignment(index, _) => chunk.instructions.push(Instruction::Store(index)),
             TypedType::Variable(index, _) => chunk.instructions.push(Instruction::LoadVariable(index)),
-            TypedType::DefineFunction { function_index, body, .. } => {
+            TypedType::DefineFunction { function_index, body, result } => {
                 let mut child_chunk = Chunk { instructions: Vec::with_capacity(body.nodes.len()), arity: body.arity, variables_count: body.variables_count, max_relative_reference: body.max_relative_reference };
                 self.create_chunk(body.nodes, &mut child_chunk);
+                let need_implicit_return = !matches!(child_chunk.instructions.last(), Some(Instruction::Return));
+                if need_implicit_return && result == Kind::Nil {
+                    child_chunk.instructions.push(Instruction::Load(LightValue::Nil));
+                    child_chunk.instructions.push(Instruction::Return);
+                }
                 self.constants_pool.write_function_body(function_index as usize, child_chunk);
             },
             TypedType::Pipeline(stations) => self.create_chunk(stations, chunk),

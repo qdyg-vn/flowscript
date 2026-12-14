@@ -174,6 +174,7 @@ impl LightValue {
     pub const STRUCT_POINTER_SIZE: usize = 1 + 4;
     pub fn get_kind(&self) -> Kind {
         match self {
+            Self::Nil => Kind::Nil,
             Self::Boolean(_) => Kind::Boolean,
             Self::Integer(_) => Kind::Integer,
             Self::Float(_) => Kind::Float,
