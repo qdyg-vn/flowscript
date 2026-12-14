@@ -185,25 +185,13 @@ impl VirMac {
                 let arity = u16::from_le_bytes([self.memory.functions[call_frame.instruction_position + 1], self.memory.functions[call_frame.instruction_position + 2]]) as usize;
                 let start = call_frame.stack_position - arity;
                 let (first, rest) = stack[start..call_frame.stack_position].split_first().unwrap();
-                stack[start] = match self.memory.functions[call_frame.instruction_position + 3] {
-                    Tag::INTEGER => {
-                        rest.iter().fold(*first, |accumulator, x| {
-                            match (&accumulator, x) {
-                                (LightValue::Integer(a), LightValue::Integer(b)) => LightValue::Integer(a + b),
-                                _ => unreachable!()
-                            }
-                        })
-                    },
-                    Tag::FLOAT => {
-                        rest.iter().fold(*first, |accumulator, x| {
-                            match (&accumulator, x) {
-                                (LightValue::Float(a), LightValue::Float(b)) => LightValue::Float(a + b),
-                                _ => unreachable!()
-                            }
-                        })
-                    },
-                    _ => unreachable!()
-                };
+                stack[start] = rest.iter().fold(*first, |accumulator, x| {
+                    match (&accumulator, x) {
+                        (LightValue::Integer(a), LightValue::Integer(b)) => LightValue::Integer(a + b),
+                        (LightValue::Float(a), LightValue::Float(b)) => LightValue::Float(a + b),
+                        _ => unreachable!()
+                    }
+                });
                 call_frame.stack_position = start + 1;
                 call_frame.instruction_position += Bytecode::ADD_SIZE;
             },
@@ -211,24 +199,20 @@ impl VirMac {
                 let arity = u16::from_le_bytes([self.memory.functions[call_frame.instruction_position + 1], self.memory.functions[call_frame.instruction_position + 2]]) as usize;
                 let start = call_frame.stack_position - arity;
                 let (first, rest) = stack[start..call_frame.stack_position].split_first().unwrap();
-                stack[start] = match self.memory.functions[call_frame.instruction_position + 3] {
-                    Tag::INTEGER => {
-                        rest.iter().fold(*first, |accumulator, x| {
-                            match (&accumulator, x) {
-                                (LightValue::Integer(a), LightValue::Integer(b)) => LightValue::Integer(a - b),
-                                _ => unreachable!()
-                            }
-                        })
-                    },
-                    Tag::FLOAT => {
-                        rest.iter().fold(*first, |accumulator, x| {
-                            match (&accumulator, x) {
-                                (LightValue::Float(a), LightValue::Float(b)) => LightValue::Float(a - b),
-                                _ => unreachable!()
-                            }
-                        })
-                    },
-                    _ => unreachable!()
+                stack[start] = if rest.is_empty() {
+                    match first {
+                        LightValue::Integer(a) => LightValue::Integer(-a),
+                        LightValue::Float(a) => LightValue::Float(-a),
+                        _ => unreachable!()
+                    }
+                } else {
+                    rest.iter().fold(*first, |accumulator, x| {
+                        match (&accumulator, x) {
+                            (LightValue::Integer(a), LightValue::Integer(b)) => LightValue::Integer(a - b),
+                            (LightValue::Float(a), LightValue::Float(b)) => LightValue::Float(a - b),
+                            _ => unreachable!()
+                        }
+                    })
                 };
                 call_frame.stack_position = start + 1;
                 call_frame.instruction_position += Bytecode::MINUS_SIZE;
@@ -237,25 +221,13 @@ impl VirMac {
                 let arity = u16::from_le_bytes([self.memory.functions[call_frame.instruction_position + 1], self.memory.functions[call_frame.instruction_position + 2]]) as usize;
                 let start = call_frame.stack_position - arity;
                 let (first, rest) = stack[start..call_frame.stack_position].split_first().unwrap();
-                stack[start] = match self.memory.functions[call_frame.instruction_position + 3] {
-                    Tag::INTEGER => {
-                        rest.iter().fold(*first, |accumulator, x| {
-                            match (&accumulator, x) {
-                                (LightValue::Integer(a), LightValue::Integer(b)) => LightValue::Integer(a * b),
-                                _ => unreachable!()
-                            }
-                        })
-                    },
-                    Tag::FLOAT => {
-                        rest.iter().fold(*first, |accumulator, x| {
-                            match (&accumulator, x) {
-                                (LightValue::Float(a), LightValue::Float(b)) => LightValue::Float(a * b),
-                                _ => unreachable!()
-                            }
-                        })
-                    },
-                    _ => unreachable!()
-                };
+                stack[start] = rest.iter().fold(*first, |accumulator, x| {
+                    match (&accumulator, x) {
+                        (LightValue::Integer(a), LightValue::Integer(b)) => LightValue::Integer(a * b),
+                        (LightValue::Float(a), LightValue::Float(b)) => LightValue::Float(a * b),
+                        _ => unreachable!()
+                    }
+                });
                 call_frame.stack_position = start + 1;
                 call_frame.instruction_position += Bytecode::MULTIPLY_SIZE;
             },
@@ -263,51 +235,14 @@ impl VirMac {
                 let arity = u16::from_le_bytes([self.memory.functions[call_frame.instruction_position + 1], self.memory.functions[call_frame.instruction_position + 2]]) as usize;
                 let start = call_frame.stack_position - arity;
                 let (first, rest) = stack[start..call_frame.stack_position].split_first().unwrap();
-                stack[start] = LightValue::Boolean(match (self.memory.functions[call_frame.instruction_position + 3], first) {
-                    (Tag::INTEGER, LightValue::Integer(first_value)) => {
-                        rest.iter().all(|x| {
-                            match x {
-                                LightValue::Integer(a) => a == first_value,
-                                _ => unreachable!()
-                            }
-                        })
-                    },
-                    (Tag::FLOAT, LightValue::Float(first_value)) => {
-                        rest.iter().all(|x| {
-                            match x {
-                                LightValue::Float(a) => a == first_value,
-                                _ => unreachable!()
-                            }
-                        })
-                    },
-                    _ => unreachable!()
-                });
+                stack[start] = LightValue::Boolean(rest.iter().all(|x| x == first));
                 call_frame.stack_position = start + 1;
                 call_frame.instruction_position += Bytecode::EQUAL_SIZE;
             },
             Bytecode::LESS_THAN => {
                 let arity = u16::from_le_bytes([self.memory.functions[call_frame.instruction_position + 1], self.memory.functions[call_frame.instruction_position + 2]]) as usize;
                 let start = call_frame.stack_position - arity;
-                let (first, rest) = stack[start..call_frame.stack_position].split_first().unwrap();
-                stack[start] = LightValue::Boolean(match (self.memory.functions[call_frame.instruction_position + 3], first) {
-                    (Tag::INTEGER, LightValue::Integer(first_value)) => {
-                        rest.iter().all(|x| {
-                            match x {
-                                LightValue::Integer(a) => first_value < a,
-                                _ => unreachable!()
-                            }
-                        })
-                    },
-                    (Tag::FLOAT, LightValue::Float(first_value)) => {
-                        rest.iter().all(|x| {
-                            match x {
-                                LightValue::Float(a) => first_value < a,
-                                _ => unreachable!()
-                            }
-                        })
-                    },
-                    _ => unreachable!()
-                });
+                stack[start] = LightValue::Boolean(stack[start..call_frame.stack_position].windows(2).all(|w| w[0] < w[1]));
                 call_frame.stack_position = start + 1;
                 call_frame.instruction_position += Bytecode::LESS_THAN_SIZE;
             },

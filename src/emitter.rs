@@ -70,54 +70,54 @@ impl Emitter {
                 self.create_chunk(elements, chunk);
                 chunk.instructions.push(Instruction::Array(count))
             },
-            TypedType::Add(arguments, kind, _) => {
+            TypedType::Add(arguments, _, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
-                chunk.instructions.push(Instruction::Add(arity, kind))
+                chunk.instructions.push(Instruction::Add(arity))
             },
-            TypedType::Minus(arguments, kind, _) => {
+            TypedType::Minus(arguments, _, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
-                chunk.instructions.push(Instruction::Minus(arity, kind))
+                chunk.instructions.push(Instruction::Minus(arity))
             },
-            TypedType::Multiply(arguments, kind, _) => {
+            TypedType::Multiply(arguments, _, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
-                chunk.instructions.push(Instruction::Multiply(arity, kind))
+                chunk.instructions.push(Instruction::Multiply(arity))
             },
-            TypedType::Equal(arguments, kind, _) => {
+            TypedType::Equal(arguments, _, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
-                chunk.instructions.push(Instruction::Equal(arity, kind))
+                chunk.instructions.push(Instruction::Equal(arity))
             },
-            TypedType::LessThan(arguments, kind, _) => {
+            TypedType::LessThan(arguments, _, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
-                chunk.instructions.push(Instruction::LessThan(arity, kind))
+                chunk.instructions.push(Instruction::LessThan(arity))
             },
-            TypedType::GreaterThan(arguments, kind, _) => {
+            TypedType::GreaterThan(arguments, _, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::Reverse(arity));
-                chunk.instructions.push(Instruction::LessThan(arity, kind))
+                chunk.instructions.push(Instruction::LessThan(arity))
             },
-            TypedType::LessThanOrEqual(arguments, kind, _) => {
+            TypedType::LessThanOrEqual(arguments, _, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
                 chunk.instructions.push(Instruction::Reverse(arity));
-                chunk.instructions.push(Instruction::LessThan(arity, kind));
+                chunk.instructions.push(Instruction::LessThan(arity));
                 chunk.instructions.push(Instruction::Not);
             },
-            TypedType::GreaterThanOrEqual(arguments, kind, _) => {
+            TypedType::GreaterThanOrEqual(arguments, _, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
-                chunk.instructions.push(Instruction::LessThan(arity, kind));
+                chunk.instructions.push(Instruction::LessThan(arity));
                 chunk.instructions.push(Instruction::Not);
             },
-            TypedType::NotEqual(arguments, kind, _) => {
+            TypedType::NotEqual(arguments, _, _) => {
                 let arity = arguments.len() as u16;
                 self.create_chunk(arguments, chunk);
-                chunk.instructions.push(Instruction::Equal(arity, kind));
+                chunk.instructions.push(Instruction::Equal(arity));
                 chunk.instructions.push(Instruction::Not);
             },
             TypedType::StructInstantiation { field_values, .. } => {

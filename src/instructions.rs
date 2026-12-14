@@ -53,15 +53,15 @@ impl Bytecode {
     pub const REVERSE: u8 = Self::Reverse as u8;
     pub const REVERSE_SIZE: usize = 1 + 2;
     pub const ADD: u8 = Self::Add as u8;
-    pub const ADD_SIZE: usize = 1 + 2 + 1;
+    pub const ADD_SIZE: usize = 1 + 2;
     pub const MINUS: u8 = Self::Minus as u8;
-    pub const MINUS_SIZE: usize = 1 + 2 + 1;
+    pub const MINUS_SIZE: usize = 1 + 2;
     pub const MULTIPLY: u8 = Self::Multiply as u8;
-    pub const MULTIPLY_SIZE: usize = 1 + 2 + 1;
+    pub const MULTIPLY_SIZE: usize = 1 + 2;
     pub const EQUAL: u8 = Self::Equal as u8;
-    pub const EQUAL_SIZE: usize = 1 + 2 + 1;
+    pub const EQUAL_SIZE: usize = 1 + 2;
     pub const LESS_THAN: u8 = Self::LessThan as u8;
-    pub const LESS_THAN_SIZE: usize = 1 + 2 + 1;
+    pub const LESS_THAN_SIZE: usize = 1 + 2;
     pub const STRUCT_INSTANTIATION: u8 = Self::StructInstantiation as u8;
     pub const STRUCT_INSTANTIATION_SIZE: usize = 1 + 1;
     pub const FIELD_ACCESS: u8 = Self::FieldAccess as u8;
@@ -84,11 +84,11 @@ pub enum Instruction {
     Array(u32),
     Not,
     Reverse(u16),
-    Add(u16, Kind),
-    Minus(u16, Kind),
-    Multiply(u16, Kind),
-    Equal(u16, Kind),
-    LessThan(u16, Kind),
+    Add(u16),
+    Minus(u16),
+    Multiply(u16),
+    Equal(u16),
+    LessThan(u16),
     StructInstantiation(u8),
     FieldAccess(u16),
 }
@@ -116,11 +116,11 @@ impl Instruction {
             Self::Array(_) => Bytecode::ARRAY_SIZE,
             Self::Not => Bytecode::NOT_SIZE,
             Self::Reverse(_) => Bytecode::REVERSE_SIZE,
-            Self::Add(_, _) => Bytecode::ADD_SIZE,
-            Self::Minus(_, _) => Bytecode::MINUS_SIZE,
-            Self::Multiply(_, _) => Bytecode::MULTIPLY_SIZE,
-            Self::Equal(_, _) => Bytecode::EQUAL_SIZE,
-            Self::LessThan(_, _) => Bytecode::LESS_THAN_SIZE,
+            Self::Add(_) => Bytecode::ADD_SIZE,
+            Self::Minus(_) => Bytecode::MINUS_SIZE,
+            Self::Multiply(_) => Bytecode::MULTIPLY_SIZE,
+            Self::Equal(_) => Bytecode::EQUAL_SIZE,
+            Self::LessThan(_) => Bytecode::LESS_THAN_SIZE,
             Self::StructInstantiation(_) => Bytecode::STRUCT_INSTANTIATION_SIZE,
             Self::FieldAccess(_) => Bytecode::FIELD_ACCESS_SIZE,
         }

@@ -142,30 +142,25 @@ impl Assembler {
                     byte_chunk.push(Bytecode::Reverse as u8);
                     byte_chunk.extend_from_slice(&arity.to_le_bytes());
                 },
-                Instruction::Add(arity, kind) => {
+                Instruction::Add(arity) => {
                     byte_chunk.push(Bytecode::Add as u8);
                     byte_chunk.extend_from_slice(&arity.to_le_bytes());
-                    byte_chunk.push(kind.to_byte());
                 }
-                Instruction::Minus(arity, kind) => {
+                Instruction::Minus(arity) => {
                     byte_chunk.push(Bytecode::Minus as u8);
                     byte_chunk.extend_from_slice(&arity.to_le_bytes());
-                    byte_chunk.push(kind.to_byte());
                 },
-                Instruction::Multiply(arity, kind) => {
+                Instruction::Multiply(arity) => {
                     byte_chunk.push(Bytecode::Multiply as u8);
                     byte_chunk.extend_from_slice(&arity.to_le_bytes());
-                    byte_chunk.push(kind.to_byte());
                 },
-                Instruction::Equal(arity, kind) => {
+                Instruction::Equal(arity) => {
                     byte_chunk.push(Bytecode::Equal as u8);
                     byte_chunk.extend_from_slice(&arity.to_le_bytes());
-                    byte_chunk.push(kind.to_byte());
                 },
-                Instruction::LessThan(arity, kind) => {
+                Instruction::LessThan(arity) => {
                     byte_chunk.push(Bytecode::LessThan as u8);
                     byte_chunk.extend_from_slice(&arity.to_le_bytes());
-                    byte_chunk.push(kind.to_byte());
                 },
                 Instruction::StructInstantiation(fields_count) => {
                     byte_chunk.push(Bytecode::StructInstantiation as u8);
