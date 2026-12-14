@@ -174,9 +174,9 @@ impl VirMac {
                 self.push_light_value_into_array(&stack[start..call_frame.stack_position], &mut array);
                 let array_length_bytes = array.len().to_le_bytes();
                 self.memory.allocate(array_length_bytes.len() + array.len(), stack);
+                let index = self.memory.from_space.len();
                 self.memory.push_to_heap(&array_length_bytes);
                 self.memory.push_to_heap(&array);
-                let index = self.memory.from_space.len();
                 stack[start] = LightValue::ArrayPointer(index as u32);
                 call_frame.stack_position = start + 1;
                 call_frame.instruction_position += Bytecode::ARRAY_SIZE;
@@ -327,11 +327,11 @@ impl VirMac {
                 self.push_light_value_into_array(&stack[call_frame.stack_position - fields_count as usize..call_frame.stack_position], &mut structure);
                 let struct_length_bytes = structure.len().to_le_bytes();
                 self.memory.allocate(struct_length_bytes.len() + structure.len(), stack);
+                let index = self.memory.from_space.len();
                 self.memory.push_to_heap(&struct_length_bytes);
                 self.memory.push_to_heap(&structure);
-                let index = self.memory.from_space.len();
                 stack[call_frame.stack_position - fields_count as usize] = LightValue::StructPointer(index as u32);
-                call_frame.stack_position -= fields_count as usize - 1;
+                call_frame.stack_position = call_frame.stack_position - fields_count as usize + 1;
                 call_frame.instruction_position += Bytecode::STRUCT_INSTANTIATION_SIZE;
             },
             Bytecode::FIELD_ACCESS => {
@@ -488,9 +488,9 @@ impl VirMac {
                 let string_bytes = string.into_bytes();
                 let string_length_bytes = string_bytes.len().to_le_bytes();
                 self.memory.allocate(string_length_bytes.len() + string_bytes.len(), stack);
+                let index = self.memory.from_space.len();
                 self.memory.push_to_heap(&string_length_bytes);
                 self.memory.push_to_heap(&string_bytes);
-                let index = self.memory.from_space.len();
                 LightValue::StringHeapPointer(index as u32)
             },
             Value::Array(array) => {
@@ -498,9 +498,9 @@ impl VirMac {
                 self.push_value_into_array(array, &mut byte_array);
                 let array_length_bytes = byte_array.len().to_le_bytes();
                 self.memory.allocate(array_length_bytes.len() + byte_array.len(), stack);
+                let index = self.memory.from_space.len();
                 self.memory.push_to_heap(&array_length_bytes);
                 self.memory.push_to_heap(&byte_array);
-                let index = self.memory.from_space.len();
                 LightValue::ArrayPointer(index as u32)
             },
             Value::Struct(fields) => {
@@ -508,9 +508,9 @@ impl VirMac {
                 self.push_value_into_array(fields, &mut structure);
                 let struct_length_bytes = structure.len().to_le_bytes();
                 self.memory.allocate(struct_length_bytes.len() + structure.len(), stack);
+                let index = self.memory.from_space.len();
                 self.memory.push_to_heap(&struct_length_bytes);
                 self.memory.push_to_heap(&structure);
-                let index = self.memory.from_space.len();
                 LightValue::StructPointer(index as u32)
             }
         }

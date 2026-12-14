@@ -10,7 +10,6 @@ pub struct Memory {
     to_space: Vec<u8>,
     free_pointer: usize,
     scan_pointer: usize,
-    allocated_bytes: usize,
     garbage_collect_threshold: usize,
 }
 
@@ -34,13 +33,11 @@ impl Memory {
                 self.garbage_collect_threshold = self.from_space.capacity() * 75 / 100
             }
         }
-        self.allocated_bytes = self.from_space.len();
         self.from_space.resize(self.from_space.len() + size, 0);
     }
 
     pub fn push_to_heap(&mut self, value: &[u8]) {
-        self.from_space[self.allocated_bytes..self.allocated_bytes + value.len()].copy_from_slice(value);
-        self.allocated_bytes += value.len();
+        self.from_space.extend_from_slice(value)
     }
 
     fn run_garbage_collection(&mut self, stack: &mut [LightValue]) {
@@ -81,7 +78,6 @@ impl Memory {
         };
         std::mem::swap(&mut self.from_space, &mut self.to_space);
         self.to_space.clear();
-        self.allocated_bytes = self.free_pointer;
         self.free_pointer = 0;
         new_pointers
     }

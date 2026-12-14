@@ -255,7 +255,11 @@ impl Resolver {
                     }
                 }
                 match self.symbol_table.resolve_struct(name, index, &field_names) {
-                    Ok(field_kind_indices) => ResolvedType::StructInstantiation { index, field_kind_indices, field_values: self.solve(field_values, ast, station_context) },
+                    Ok(mut field_kind_indices) => {
+                        let mut field_values = self.solve(field_values, ast, station_context);
+                        self.field_reordering(&mut field_kind_indices, &mut field_values);
+                        ResolvedType::StructInstantiation { index, field_kind_indices, field_values }
+                    },
                     Err(errors) => { errors.into_iter().for_each(|error| self.semantic_error_pusher(station.start, error)); return; },
                 }
             },
@@ -267,6 +271,16 @@ impl Resolver {
                 }
             },
         }})
+    }
+
+    fn field_reordering(&self, field_kind_indices: &mut [u8], field_values: &mut [ResolvedNode]) {
+        for i in 0..field_values.len() {
+            while field_kind_indices[i] as usize != i {
+                let target = field_kind_indices[i] as usize;
+                field_values.swap(i, target);
+                field_kind_indices.swap(i, target);
+            }
+        }
     }
 
     fn solve_relative_reference(&self, stations: &mut Vec<ResolvedNode>) {
