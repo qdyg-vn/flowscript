@@ -84,7 +84,6 @@ impl Assembler {
                         LightValue::Integer(integer) => byte_chunk.extend_from_slice(&integer.to_le_bytes()),
                         _ => unreachable!(),
                     };
-                    *byte_position += instruction.get_byte_size();
                 },
                 Instruction::HeavyLoad(index, kind) => {
                     byte_chunk.push(Bytecode::Load as u8);

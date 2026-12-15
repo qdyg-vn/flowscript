@@ -11,7 +11,7 @@ use io::print;
 use math::{add, minus, multiply};
 use compare::{equal, lower_than, greater_than, lower_than_or_equal, greater_than_or_equal, not_equal};
 use collection::{length, push, pop};
-use crate::builtins::collection::check_push;
+use crate::builtins::collection::{check_pop, check_push};
 use crate::error_handler::{Error, TypeErrorType};
 use crate::symbol_table::{GenericType, Structure};
 
@@ -198,7 +198,7 @@ pub const BUILTIN_TABLE: &[Builtin] = &[
             Signature { fixed: &[Tag::Array, Tag::Array], variadic: &[Tag::Array], result: Tag::Array },
         ]
     },
-    Builtin { name: "pop", function: BuiltinFunction::Collection(pop), have_instruction: false, type_check: TypeCheck::Normal,
+    Builtin { name: "pop", function: BuiltinFunction::Collection(pop), have_instruction: false, type_check: TypeCheck::Custom(check_pop),
         types: &[
             Signature { fixed: &[Tag::Array], variadic: &[], result: Tag::Array },
         ]
