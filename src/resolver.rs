@@ -1,7 +1,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use crate::error_handler::{Error, ErrorHandler, SemanticError, SemanticErrorType, TypeError, TypeErrorType};
-use crate::node::{NodeType, ResolvedType, AST, ConditionBranch, TypeExpression, Node, ResolvedNode};
+use crate::node::{NodeType, ResolvedType, AST, ConditionBranch, TypeExpression, Node, ResolvedNode, Parameter};
 use crate::reader::SourceCode;
 use crate::symbol_table::{SymbolTable, SymbolType};
 use crate::value::Kind;
@@ -51,19 +51,14 @@ impl Resolver {
         for station in stations {
             match &station.kind {
                 NodeType::Pipeline(stations) => { self.collect_declarations(stations); },
-                NodeType::DefineFunction { operator, parameters, result_kind_name, .. } => {
+                NodeType::DefineFunction { operator, parameters, result_name, .. } => {
                     let mut parameters_kind = Vec::with_capacity(parameters.len());
-                    let errors_length = self.error_handler.errors.len();
                     for parameter in parameters {
-                        let NodeType::Assignment(_, kind_name) = &parameter.kind else { unreachable!() };
-                        if let Ok(kind) = self.get_kind(kind_name.clone()) {
+                        if let Ok(kind) = self.get_kind(parameter.kind.clone()) {
                             parameters_kind.push(kind)
                         }
                     }
-                    if self.error_handler.errors.len() > errors_length {
-                        continue
-                    }
-                    let Ok(result) = self.get_kind(result_kind_name.clone()) else { continue };
+                    let Ok(result) = self.get_kind(result_name.clone()) else { continue };
                     if let Some(error_type) = self.symbol_table.add_function(operator, parameters_kind, result) {
                         self.semantic_error_pusher(station.start, error_type);
                     }
@@ -176,30 +171,19 @@ impl Resolver {
                     _ => { self.semantic_error_pusher(station.start, SemanticErrorType::UndefinedIdentifier(name)); return; },
                 }
             },
-            NodeType::DefineFunction { operator, parameters, body, result_kind_name } => {
+            NodeType::DefineFunction { operator, parameters, body, result_name: result_kind_name } => {
                 let mut child_ast = AST { nodes: Vec::with_capacity(body.len()), .. AST::default() };
                 self.total_define_function_count += 1;
                 self.symbol_table.new_scope();
-                let mut parameters_kind = Vec::with_capacity(parameters.len());
-                for parameter in parameters {
-                    let NodeType::Assignment(name, kind_name) = parameter.kind else { unreachable!() };
-                    let kind = match self.get_kind(kind_name) {
-                        Ok(kind) => kind,
-                        Err(error) => { self.error_handler.push_error(error); return; }
-                    };
-                    match self.symbol_table.add_variable(name.clone(), kind) {
-                        Ok(SymbolType::Variable { .. }) => {
-                            child_ast.arity += 1;
-                            parameters_kind.push(kind);
-                        },
-                        Err(SymbolType::Variable { .. }) => self.semantic_error_pusher(station.start, SemanticErrorType::DuplicateParameter(name)),
-                        _ => unreachable!()
-                    }
-                }
+                let errors_before = self.error_handler.errors.len();
+                let parameters_kind = self.collect_parameter_kind(parameters, &mut child_ast, station.start);
                 self.collect_declarations(&body);
                 let body = self.solve(body, &mut child_ast, PipelineContext::NotInPipeline);
                 child_ast.nodes = body;
                 self.symbol_table.pop_scope();
+                if self.error_handler.errors.len() > errors_before {
+                    return;
+                }
                 let Ok(SymbolType::Function(function_id)) = self.symbol_table.resolve(&operator) else { return; };
                 let function = self.symbol_table.find_function(operator, function_id, parameters_kind).unwrap();
                 let result = match self.get_kind(result_kind_name) {
@@ -271,6 +255,25 @@ impl Resolver {
                 }
             },
         }})
+    }
+
+    fn collect_parameter_kind(&mut self, parameters: Vec<Parameter>, child_ast: &mut AST, start: usize) -> Vec<Kind> {
+        let mut parameters_kind = Vec::with_capacity(parameters.len());
+        for parameter in parameters {
+            let kind = match self.get_kind(parameter.kind) {
+                Ok(kind) => kind,
+                Err(error) => { self.error_handler.push_error(error); continue; }
+            };
+            match self.symbol_table.add_variable(parameter.name.clone(), kind) {
+                Ok(SymbolType::Variable { .. }) => {
+                    child_ast.arity += 1;
+                    parameters_kind.push(kind);
+                },
+                Err(SymbolType::Variable { .. }) => self.semantic_error_pusher(start, SemanticErrorType::DuplicateParameter(parameter.name)),
+                _ => unreachable!()
+            }
+        }
+        parameters_kind
     }
 
     fn field_reordering(&self, field_kind_indices: &mut [u8], field_values: &mut [ResolvedNode]) {

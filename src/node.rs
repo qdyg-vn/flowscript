@@ -6,6 +6,14 @@ pub struct ConditionBranch<N> {
     pub body: Vec<N>
 }
 
+#[derive(Debug)]
+pub struct Parameter {
+    pub name: String,
+    pub start: usize,
+    pub end: usize,
+    pub kind: TypeExpression,
+}
+
 #[derive(Debug, Clone)]
 pub enum TypeExpression {
     Primitive {
@@ -43,9 +51,9 @@ pub enum NodeType {
     Assignment(String, TypeExpression),
     DefineFunction {
         operator: String,
-        parameters: Vec<Node>,
+        parameters: Vec<Parameter>,
         body: Vec<Node>,
-        result_kind_name: TypeExpression,
+        result_name: TypeExpression,
     },
     Condition {
         branches: Vec<ConditionBranch<Node>>,

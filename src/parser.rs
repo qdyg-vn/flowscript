@@ -1,5 +1,5 @@
 use crate::error_handler::{ErrorHandler, SemanticError, SemanticErrorType, SyntaxError, SyntaxErrorType};
-use crate::node::{ConditionBranch, Node, NodeType, TypeExpression};
+use crate::node::{ConditionBranch, Node, NodeType, Parameter, TypeExpression};
 use crate::reader::SourceCode;
 use crate::token::{Token, TokenType};
 use crate::value::{LightValue, Value};
@@ -142,8 +142,8 @@ impl Parser {
             None => { self.error_pusher(start, SyntaxErrorType::RedundantStruct); return None }
         };
         match self.peek() {
-            Some(Token { kind: TokenType::RightBrace, .. }) => self.error_pusher(start, SyntaxErrorType::MissingLeftBrace),
-            Some(_) => { self.advance(1); },
+            Some(Token { kind: TokenType::LeftBrace, .. }) => { self.advance(1); },
+            Some(_) => self.error_pusher(start, SyntaxErrorType::MissingLeftBrace),
             None => self.error_pusher(start, SyntaxErrorType::RedundantStruct),
         };
         let mut fields = Vec::new();
@@ -199,7 +199,23 @@ impl Parser {
             self.error_pusher(token.start, SyntaxErrorType::InvalidTypeError);
             return None
         };
-        Some(Node { start, end: token.end, kind: NodeType::Assignment(name, self.parse_type_expression(kind_name, token.start, token.end)?) })
+        Some(Node { kind: NodeType::Assignment(name, self.parse_type_expression(kind_name, token.start, token.end)?), start, end: self.last_index() })
+    }
+
+    fn parse_parameter(&mut self, start: usize, name: String) -> Option<Parameter> {
+        match self.peek() {
+            Some(Token { kind: TokenType::Colon, .. }) => { self.advance(1); },
+            _ => { self.error_pusher(self.last_index(), SyntaxErrorType::MissingType(name)); return None }
+        }
+        let Some(token) = self.advance(1) else {
+            self.error_pusher(self.last_index(), SyntaxErrorType::MissingTypeIdentity);
+            return None
+        };
+        let TokenType::Identifier(kind_name) = token.kind else {
+            self.error_pusher(token.start, SyntaxErrorType::InvalidTypeError);
+            return None
+        };
+        Some(Parameter { name, start, end: token.end, kind: self.parse_type_expression(kind_name, token.start, token.end)? })
     }
 
     fn parse_type_expression(&mut self, name: String, start: usize, end: usize) -> Option<TypeExpression> {
@@ -216,18 +232,13 @@ impl Parser {
                 None => { self.error_pusher(self.last_index(), SyntaxErrorType::MissingRightBracket); return None },
             }
         }
-        Some(TypeExpression::Generic { name, arguments, start, end })
+        Some(TypeExpression::Generic { name, arguments, start, end: self.last_index() })
     }
 
-    fn parse_define_function(&mut self, start: usize) -> Option<Node> {
-        let operator = match self.peek() {
-            Some(Token { kind: TokenType::Identifier(name), ..}) => { self.advance(1); name },
-            Some(_) => { self.error_pusher(start, SyntaxErrorType::MissingFunctionName); String::default() },
-            None => { self.error_pusher(start, SyntaxErrorType::RedundantFunctionDefinition); return None }
-        };
+    fn parse_function_parameters(&mut self, start: usize) -> Option<Vec<Parameter>> {
         match self.peek() {
-            Some(Token { kind: TokenType::RightParen, .. }) => self.error_pusher(start, SyntaxErrorType::MissingLeftParen),
-            Some(_) => { self.advance(1); },
+            Some(Token { kind: TokenType::LeftParen, .. }) => { self.advance(1); },
+            Some(_) => self.error_pusher(start, SyntaxErrorType::MissingLeftParen),
             None => self.error_pusher(start, SyntaxErrorType::RedundantFunctionDefinition),
         };
         let mut parameters = Vec::new();
@@ -235,33 +246,36 @@ impl Parser {
             match self.advance(1) {
                 Some(Token { kind: TokenType::RightParen, .. }) => break,
                 Some(Token { start, kind: TokenType::Identifier(parameter), .. }) => {
-                    if let Some(token) = self.peek() && token.kind == TokenType::Colon {
-                        parameters.push(self.parse_assignment(start, parameter)?)
-                    } else {
-                        self.error_pusher(self.last_index(), SyntaxErrorType::MissingType(parameter))
-                    }
+                    parameters.push(self.parse_parameter(start, parameter)?)
                 },
                 Some(argument) => self.error_pusher(self.last_index(), SyntaxErrorType::ExpectedIdentifier(argument)),
                 None => { self.error_pusher(self.last_index(), SyntaxErrorType::MissingTypeIdentity); return None }
             }
         };
-        let mut result_kind_name = TypeExpression::Primitive { name: "nil".to_string(), start: self.last_index(), end: self.last_index() };
-        if let Some(Token { kind, .. }) = self.peek() && kind == TokenType::Colon {
-            self.advance(1);
-            match self.peek() {
-                Some(Token { start, end, kind: TokenType::Identifier(kind_name) }) => {
-                    if let Some(kind) = self.parse_type_expression(kind_name, start, end) {
-                        result_kind_name = kind;
-                    };
-                    self.advance(1);
-                }
-                Some(_) => { self.error_pusher(self.last_index(), SyntaxErrorType::InvalidTypeError) },
-                None => { self.error_pusher(self.last_index(), SyntaxErrorType::InvalidTypeError); return None },
-            }
-        }
+        Some(parameters)
+    }
+
+    fn parse_function_result(&mut self) -> Option<TypeExpression> {
+        let mut result_name = TypeExpression::Primitive { name: "nil".to_string(), start: self.last_index(), end: self.last_index() };
+        let Some(Token { kind: TokenType::Colon, .. }) = self.peek() else { return Some(result_name) };
+        self.advance(1);
         match self.peek() {
-            Some(Token { kind: TokenType::End, .. }) => self.error_pusher(start, SyntaxErrorType::MissingDoKeyword),
-            Some(_) => { self.advance(1); },
+            Some(Token { start, end, kind: TokenType::Identifier(kind_name) }) => {
+                if let Some(kind) = self.parse_type_expression(kind_name, start, end) {
+                    result_name = kind;
+                };
+                self.advance(1);
+            },
+            Some(_) => { self.error_pusher(self.last_index(), SyntaxErrorType::InvalidTypeError) },
+            None => { self.error_pusher(self.last_index(), SyntaxErrorType::InvalidTypeError); return None },
+        }
+        Some(result_name)
+    }
+
+    fn parse_function_body(&mut self, start: usize) -> Option<Vec<Node>> {
+        match self.peek() {
+            Some(Token { kind: TokenType::Do, .. }) => { self.advance(1); },
+            Some(_) => self.error_pusher(start, SyntaxErrorType::MissingDoKeyword),
             None => self.error_pusher(start, SyntaxErrorType::MissingFunctionBody),
         };
         let mut body = Vec::new();
@@ -274,13 +288,25 @@ impl Parser {
                 None => { self.error_pusher(start, SyntaxErrorType::MissingEndKeyword); return None },
             };
         };
-        Some(Node { start, end: self.last_index(), kind: NodeType::DefineFunction { operator, parameters, body, result_kind_name } })
+        Some(body)
+    }
+
+    fn parse_define_function(&mut self, start: usize) -> Option<Node> {
+        let operator = match self.peek() {
+            Some(Token { kind: TokenType::Identifier(name), ..}) => { self.advance(1); name },
+            Some(_) => { self.error_pusher(start, SyntaxErrorType::MissingFunctionName); String::default() },
+            None => { self.error_pusher(start, SyntaxErrorType::RedundantFunctionDefinition); return None }
+        };
+        let parameters = self.parse_function_parameters(start)?;
+        let result_name = self.parse_function_result()?;
+        let body = self.parse_function_body(start)?;
+        Some(Node { start, end: self.last_index(), kind: NodeType::DefineFunction { operator, parameters, body, result_name } })
     }
 
     fn parse_condition_expression(&mut self, start: usize) -> Vec<Node> {
         match self.peek() {
-            Some(Token { kind: TokenType::RightParen, .. }) => self.error_pusher(start, SyntaxErrorType::MissingLeftParen),
-            Some(_) => { self.advance(1); },
+            Some(Token { kind: TokenType::LeftParen, .. }) => { self.advance(1); },
+            Some(_) => self.error_pusher(start, SyntaxErrorType::MissingLeftParen),
             None => self.error_pusher(start, SyntaxErrorType::RedundantCondition),
         };
         let mut condition = Vec::new();
@@ -299,8 +325,8 @@ impl Parser {
 
     fn parse_condition_body(&mut self, start: usize) -> Vec<Node> {
         match self.peek() {
-            Some(Token { kind: TokenType::RightBrace, .. }) => self.error_pusher(start, SyntaxErrorType::MissingLeftBrace),
-            Some(_) => { self.advance(1); },
+            Some(Token { kind: TokenType::LeftBrace, .. }) => { self.advance(1); },
+            Some(_) => self.error_pusher(start, SyntaxErrorType::MissingLeftBrace),
             None => self.error_pusher(start, SyntaxErrorType::MissingConditionBody),
         };
         let mut body = Vec::new();
@@ -317,34 +343,36 @@ impl Parser {
         body
     }
 
-    fn parse_condition(&mut self, start: usize) -> Option<Node> {
-        let mut branches = Vec::new();
+    fn parse_condition_branch(&mut self, start: usize) -> ConditionBranch<Node> {
         let condition = self.parse_condition_expression(start);
         let body = self.parse_condition_body(start);
         if condition.is_empty() {
             self.error_pusher(start, SyntaxErrorType::MissingCondition)
         }
-        branches.push(ConditionBranch { condition, body });
-        while let Some(result) = self.peek() {
-            if result.kind != TokenType::Else { break; }
+        ConditionBranch { condition, body }
+    }
+
+    fn parse_condition(&mut self, start: usize) -> Option<Node> {
+        let mut branches = Vec::new();
+        let first_branch = self.parse_condition_branch(start);
+        branches.push(first_branch);
+        let mut final_branch = Vec::new();
+        while let Some(Token { kind: TokenType::Else, .. }) = self.peek() {
             self.advance(1);
             match self.peek() {
-                Some(Token { kind: TokenType::If, .. }) => {}
+                Some(Token { kind: TokenType::If, .. }) => {
+                    self.advance(1);
+                    let next_branch = self.parse_condition_branch(start);
+                    branches.push(next_branch);
+                }
                 Some(_) => {
-                    let final_branch = self.parse_condition_body(start);
-                    return Some(Node { start, end: self.last_index(), kind: NodeType::Condition { branches, final_branch } })
+                    final_branch = self.parse_condition_body(start);
+                    break
                 }
                 None => self.error_pusher(start, SyntaxErrorType::RedundantCondition)
             }
-            self.advance(1);
-            let condition = self.parse_condition_expression(start);
-            let body = self.parse_condition_body(start);
-            if condition.is_empty() {
-                self.error_pusher(start, SyntaxErrorType::MissingCondition)
-            }
-            branches.push(ConditionBranch { condition, body });
         }
-        Some(Node { start, end: self.last_index(), kind: NodeType::Condition { branches, final_branch: vec![] } })
+        Some(Node { start, end: self.last_index(), kind: NodeType::Condition { branches, final_branch } })
     }
 
     fn parse_pipeline(&mut self, token: Token) -> Option<Node> {
@@ -353,12 +381,11 @@ impl Parser {
         if let Some(node) = self.dispatch_node(token) {
             stations.push(node)
         }
-        while let Some(result) = self.peek() {
-            if result.kind != TokenType::Arrow { break; }
+        while let Some(Token { kind: TokenType::Arrow, .. }) = self.peek() {
             self.advance(1);
-            let token = match self.advance(1) {
-                Some(token) => token,
-                None => { self.error_pusher(start, SyntaxErrorType::NoStationAfterPipeline); break }
+            let Some(token) = self.advance(1) else {
+                self.error_pusher(start, SyntaxErrorType::NoStationAfterPipeline);
+                break
             };
             let Some(node) = self.dispatch_node(token) else { continue };
             let NodeType::Variable(name) = node.kind else {
