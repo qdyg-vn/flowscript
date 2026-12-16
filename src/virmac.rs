@@ -133,6 +133,7 @@ impl VirMac {
             Bytecode::STORE => {
                 let index = u16::from_le_bytes([self.memory.functions[call_frame.instruction_position + 1], self.memory.functions[call_frame.instruction_position + 2]]);
                 stack[call_frame.base_pointer + index as usize] = stack[call_frame.stack_position - 1];
+                call_frame.stack_position -= 1;
                 call_frame.instruction_position += Bytecode::STORE_SIZE;
             },
             Bytecode::BUILTIN_CALL => {
@@ -161,6 +162,7 @@ impl VirMac {
             Bytecode::STATION_CAPTURE => {
                 let index = u16::from_le_bytes([self.memory.functions[call_frame.instruction_position + 1], self.memory.functions[call_frame.instruction_position + 2]]);
                 stack[call_frame.reference_pointer + index as usize] = stack[call_frame.stack_position - 1];
+                call_frame.stack_position -= 1;
                 call_frame.instruction_position += Bytecode::STATION_CAPTURE_SIZE;
             },
             Bytecode::RETURN => {

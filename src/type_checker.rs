@@ -157,7 +157,7 @@ impl TypeChecker {
                 TypedType::StructInstantiation { field_kind_indices, field_values: typed_field_values, structure: Kind::Struct(index) }
             }
             ResolvedType::FieldAccess { struct_name, index, variable_index, fields_name } => {
-                let mut struct_index = match self.symbol_table.find_struct_index(&struct_name, variable_index) {
+                let mut current_struct_index = match self.symbol_table.find_struct_index(&struct_name, variable_index) {
                     Ok(index) => index,
                     Err(error_type) => {
                         self.error_handler.push_error(self.make_type_error(station.start, error_type));
@@ -168,22 +168,27 @@ impl TypeChecker {
                 };
                 let mut fields_offset = Vec::new();
                 let mut field_kind = Kind::Undefined;
-                for field_name in fields_name {
-                    let field_index = match self.symbol_table.find_field_index(&struct_name, struct_index, &field_name) {
+                for (index, field_name) in fields_name.iter().enumerate() {
+                    let field_index = match self.symbol_table.find_field_index(&struct_name, current_struct_index, field_name) {
                         Ok(index) => index,
                         Err(error_type) => {
                             let (line, column) = self.source_code.find_line_column(station.start);
                             self.error_handler.push_error(SemanticError { line, column, kind: error_type });
                             return TypedNode { start: station.start, end: station.end,
-                                kind: TypedType::FieldAccess { index: struct_index, fields_offset: vec![], field_kind: Kind::Error
+                                kind: TypedType::FieldAccess { index: current_struct_index, fields_offset: vec![], field_kind: Kind::Error
                             }}
                         }
                     };
-                    let field_offset = self.symbol_table.get_field_offset(struct_index, field_index);
+                    let field_offset = self.symbol_table.get_field_offset(current_struct_index, field_index);
                     fields_offset.push(field_offset);
-                    field_kind = self.symbol_table.get_field_kind(struct_index, field_index);
-                    if let Kind::Struct(index) = field_kind {
-                        struct_index = index;
+                    field_kind = self.symbol_table.get_field_kind(current_struct_index, field_index);
+                    if let Kind::Struct(next_struct_index) = field_kind {
+                        current_struct_index = next_struct_index;
+                    } else if index != fields_name.len() - 1 { // if not last field access
+                        self.error_handler.push_error(self.make_type_error(station.start, TypeErrorType::NotAStruct(field_name.to_string())));
+                        return TypedNode { start: station.start, end: station.end,
+                            kind: TypedType::FieldAccess { index: current_struct_index, fields_offset: vec![], field_kind: Kind::Error
+                        }}
                     }
                 }
                 TypedType::FieldAccess { index, fields_offset, field_kind }
