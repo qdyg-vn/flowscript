@@ -1,8 +1,7 @@
 use std::{fmt, process::exit};
 use crate::builtins::Builtin;
-use crate::symbol_table::FunctionInformation;
 use crate::token::Token;
-use crate::value::{Kind, KindDisplay, Tag, Value};
+use crate::value::{Kind, KindDisplay, Tag, Value, FunctionInformation};
 
 #[derive(Default)]
 pub struct ErrorHandler {

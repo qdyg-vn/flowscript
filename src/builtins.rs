@@ -5,7 +5,7 @@ mod compare;
 mod collection;
 
 use std::fmt;
-use crate::value::{Kind, Tag, Value};
+use crate::value::{Kind, Tag, Value, GenericType, Structure};
 use casting::{to_string, to_integer, to_float, to_boolean};
 use io::print;
 use math::{add, minus, multiply};
@@ -13,7 +13,6 @@ use compare::{equal, lower_than, greater_than, lower_than_or_equal, greater_than
 use collection::{length, push, pop};
 use crate::builtins::collection::{check_pop, check_push};
 use crate::error_handler::{Error, TypeErrorType};
-use crate::symbol_table::{GenericType, Structure};
 
 #[derive(Copy, Clone, Debug)]
 pub enum BuiltinFunction {

@@ -1,6 +1,5 @@
 use crate::error_handler::{Error, RuntimeError, RuntimeErrorType, TypeErrorType};
-use crate::symbol_table::{GenericType, Structure};
-use crate::value::{get_kind_display, Kind, Tag, Value};
+use crate::value::{get_kind_display, Kind, Tag, Value, GenericType, Structure};
 
 fn get_element_kind(generic_types: &[GenericType], collection: Kind) -> Result<Kind, TypeErrorType> {
     match collection {

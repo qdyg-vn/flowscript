@@ -2,21 +2,22 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use crate::error_handler::{Error, ErrorHandler, SemanticError, SemanticErrorType, TypeError, TypeErrorType};
 use crate::node::{NodeType, ResolvedType, AST, ConditionBranch, TypeExpression, Node, ResolvedNode, Parameter};
+use crate::program_metadata::ProgramMetadata;
 use crate::reader::SourceCode;
 use crate::symbol_table::{SymbolTable, SymbolType};
-use crate::value::Kind;
+use crate::value::{Kind, RelativeReference};
 
 pub struct ResolverOutput {
     pub source_code: SourceCode,
     pub error_handler: ErrorHandler,
-    pub symbol_table: SymbolTable,
+    pub program_metadata: ProgramMetadata,
     pub ast: AST,
     pub total_define_function_count: u32,
     pub main_define_function_count: u32,
     pub main_variables_count: u16,
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Clone)]
 enum PipelineContext {
     NotInPipeline,
     InPipeline {
@@ -31,19 +32,21 @@ pub struct Resolver {
     source_code: SourceCode,
     error_handler: ErrorHandler,
     symbol_table: SymbolTable,
+    program_metadata: ProgramMetadata,
     total_define_function_count: u32,
+    pipelines: Vec<Vec<RelativeReference>>,
 }
 impl Resolver {
-    pub fn new(source_code: SourceCode, error_handler: ErrorHandler, symbol_table: SymbolTable) -> Self {
-        Self { source_code, error_handler, symbol_table, total_define_function_count: 0 }
+    pub fn new(source_code: SourceCode, error_handler: ErrorHandler, symbol_table: SymbolTable, program_metadata: ProgramMetadata) -> Self {
+        Self { source_code, error_handler, symbol_table, program_metadata, total_define_function_count: 0, pipelines: vec![] }
     }
 
     pub fn resolve(mut self, nodes: Vec<Node>) -> ResolverOutput {
         let mut ast = AST { nodes: Vec::with_capacity(nodes.len()), .. AST::default() };
         let main_define_function_count = self.collect_declarations(&nodes);
-        ast.nodes = self.solve(nodes, &mut ast, PipelineContext::NotInPipeline);
+        ast.nodes = self.solve(nodes, &mut ast, &mut PipelineContext::NotInPipeline);
         if !self.error_handler.errors.is_empty() { self.error_handler.report_exit() }
-        ResolverOutput { source_code: self.source_code, error_handler: self.error_handler, symbol_table: self.symbol_table, main_variables_count: ast.variables_count, ast, total_define_function_count: self.total_define_function_count, main_define_function_count }
+        ResolverOutput { source_code: self.source_code, error_handler: self.error_handler, program_metadata: self.program_metadata, main_variables_count: ast.variables_count, ast, total_define_function_count: self.total_define_function_count, main_define_function_count }
     }
 
     fn collect_declarations(&mut self, stations: &Vec<Node>) -> u32 {
@@ -59,7 +62,7 @@ impl Resolver {
                         }
                     }
                     let Ok(result) = self.get_kind(result_name.clone()) else { continue };
-                    if let Some(error_type) = self.symbol_table.add_function(operator, parameters_kind, result) {
+                    if let Some(error_type) = self.symbol_table.add_function(&mut self.program_metadata, operator, parameters_kind, result) {
                         self.semantic_error_pusher(station.start, error_type);
                     }
                     define_function_count += 1;
@@ -86,7 +89,7 @@ impl Resolver {
                             Entry::Occupied(_) => self.semantic_error_pusher(station.start, SemanticErrorType::DuplicateParameter(name.clone())),
                         }
                     }
-                    if let Some(error_type) = self.symbol_table.add_struct(name, field_kind_indices, field_kinds) {
+                    if let Some(error_type) = self.symbol_table.add_struct(&mut self.program_metadata, name, field_kind_indices, field_kinds) {
                         self.semantic_error_pusher(station.start, error_type);
                     }
                 },
@@ -96,15 +99,18 @@ impl Resolver {
         define_function_count
     }
 
-    fn solve(&mut self, stations: Vec<Node>, ast: &mut AST, pipeline_context: PipelineContext) -> Vec<ResolvedNode> {
+    fn solve(&mut self, stations: Vec<Node>, ast: &mut AST, pipeline_context: &mut PipelineContext) -> Vec<ResolvedNode> {
         let mut resolved_stations = Vec::with_capacity(stations.len());
         for (index, station) in stations.into_iter().enumerate() {
-            self.solve_node(station, ast, &mut resolved_stations, if matches!(pipeline_context, PipelineContext::InPipeline { .. }) { PipelineContext::InPipeline { station_index: index } } else { pipeline_context })
+            if let PipelineContext::InPipeline { station_index } = pipeline_context {
+                *station_index = index
+            }
+            self.solve_node(station, ast, &mut resolved_stations, pipeline_context)
         }
         resolved_stations
     }
 
-    fn solve_node(&mut self, station: Node, ast: &mut AST, resolved_stations: &mut Vec<ResolvedNode>, pipeline_context: PipelineContext) {
+    fn solve_node(&mut self, station: Node, ast: &mut AST, resolved_stations: &mut Vec<ResolvedNode>, pipeline_context: &mut PipelineContext) {
         resolved_stations.push(ResolvedNode { start: station.start, end: station.end, kind: match station.kind {
             NodeType::Literal(value) => ResolvedType::Literal(value),
             NodeType::HeavyLiteral(value) => ResolvedType::HeavyLiteral(value),
@@ -114,20 +120,20 @@ impl Resolver {
                         self.semantic_error_pusher(station.start, SemanticErrorType::RelativeReferenceNotInPipeline);
                         return;
                     },
-                    PipelineContext::InPipeline { station_index } => station_index,
-                    PipelineContext::InStation { station_index } => station_index,
+                    PipelineContext::InPipeline { station_index } => *station_index,
+                    PipelineContext::InStation { station_index } => *station_index,
                 };
                 if station_index < x as usize {
                     self.semantic_error_pusher(station.start, SemanticErrorType::MissingStation(station_index as u16));
                     return;
                 }
                 let index_in_stations = station_index as u16 - x;
-                let SymbolType::Variable { index, variable_index } = self.symbol_table.add_relative_reference(index_in_stations, Kind::Undefined) else { unreachable!() };
+                let SymbolType::Variable { index, variable_index } = self.add_relative_reference(index_in_stations) else { unreachable!() };
                 ResolvedType::RelativeReference(index, y, variable_index)
             },
             NodeType::Apply {operator, arguments} => {
                 let station_context = match pipeline_context {
-                    PipelineContext::InPipeline { station_index } => PipelineContext::InStation { station_index },
+                    PipelineContext::InPipeline { station_index } => &mut PipelineContext::InStation { station_index: *station_index },
                     anything_else => anything_else
                 };
                 match self.symbol_table.resolve(&operator) {
@@ -141,7 +147,7 @@ impl Resolver {
                 }
             },
             NodeType::SoftAssignment(name) => {
-                match self.symbol_table.add_variable(name, Kind::Undefined) {
+                match self.symbol_table.add_variable(&mut self.program_metadata, name, Kind::Undefined) {
                     Ok(SymbolType::Variable { index, variable_index }) => {
                         ast.variables_count += 1;
                         ResolvedType::SoftAssignment(index, variable_index)
@@ -155,7 +161,7 @@ impl Resolver {
                     Ok(kind) => kind,
                     Err(error) => { self.error_handler.push_error(error); return; }
                 };
-                match self.symbol_table.add_variable(name, kind) {
+                match self.symbol_table.add_variable(&mut self.program_metadata, name, kind) {
                     Ok(SymbolType::Variable { index, variable_index }) => {
                         ast.variables_count += 1;
                         ResolvedType::Assignment(index, variable_index, kind)
@@ -178,25 +184,26 @@ impl Resolver {
                 let errors_before = self.error_handler.errors.len();
                 let parameters_kind = self.collect_parameter_kind(parameters, &mut child_ast, station.start);
                 self.collect_declarations(&body);
-                let body = self.solve(body, &mut child_ast, PipelineContext::NotInPipeline);
+                let body = self.solve(body, &mut child_ast, &mut PipelineContext::NotInPipeline);
                 child_ast.nodes = body;
                 self.symbol_table.pop_scope();
                 if self.error_handler.errors.len() > errors_before {
                     return;
                 }
                 let Ok(SymbolType::Function(function_id)) = self.symbol_table.resolve(&operator) else { return; };
-                let function = self.symbol_table.find_function(operator, function_id, parameters_kind).unwrap();
+                let function = self.program_metadata.find_function(operator, function_id, parameters_kind).unwrap();
                 let result = match self.get_kind(result_kind_name) {
                     Ok(kind) => kind,
                     Err(error) => { self.error_handler.push_error(error); return; },
                 };
-                ResolvedType::DefineFunction { function_index: function.index, body: child_ast, result }
+                ResolvedType::DefineFunction { function_index: function.signature_index, body: child_ast, result }
             },
             NodeType::Pipeline(stations) => {
-                self.symbol_table.pipeline.clear();
-                let mut stations = self.solve(stations, ast, PipelineContext::InPipeline { station_index: 0 });
+                self.pipelines.push(vec![]);
+                let mut stations = self.solve(stations, ast, &mut PipelineContext::InPipeline { station_index: 0 });
                 self.solve_relative_reference(&mut stations);
-                ast.max_relative_reference = std::cmp::max(ast.max_relative_reference, self.symbol_table.pipeline.len() as u8);
+                let pipeline = self.pipelines.pop().unwrap();
+                ast.max_relative_reference = std::cmp::max(ast.max_relative_reference, pipeline.len() as u8);
                 ResolvedType::Pipeline(stations)
             },
             NodeType::Condition {branches, final_branch} => {
@@ -224,7 +231,7 @@ impl Resolver {
             NodeType::Struct { .. } => return,
             NodeType::StructInstantiation { name, field_names, field_values } => {
                 let station_context = match pipeline_context {
-                    PipelineContext::InPipeline { station_index } => PipelineContext::InStation { station_index },
+                    PipelineContext::InPipeline { station_index } => &mut PipelineContext::InStation { station_index: *station_index },
                     anything_else => anything_else
                 };
                 let index = match self.symbol_table.resolve_type(&name) {
@@ -238,7 +245,7 @@ impl Resolver {
                         self.semantic_error_pusher(station.start, SemanticErrorType::DuplicateParameter(field_name.clone()));
                     }
                 }
-                match self.symbol_table.resolve_struct(name, index, &field_names) {
+                match self.program_metadata.resolve_struct(name, index, &field_names) {
                     Ok(mut field_kind_indices) => {
                         let mut field_values = self.solve(field_values, ast, station_context);
                         self.field_reordering(&mut field_kind_indices, &mut field_values);
@@ -264,7 +271,7 @@ impl Resolver {
                 Ok(kind) => kind,
                 Err(error) => { self.error_handler.push_error(error); continue; }
             };
-            match self.symbol_table.add_variable(parameter.name.clone(), kind) {
+            match self.symbol_table.add_variable(&mut self.program_metadata, parameter.name.clone(), kind) {
                 Ok(SymbolType::Variable { .. }) => {
                     child_ast.arity += 1;
                     parameters_kind.push(kind);
@@ -286,8 +293,22 @@ impl Resolver {
         }
     }
 
+    fn add_relative_reference(&mut self, index_in_stations: u16) -> SymbolType {
+        let pipeline = self.pipelines.last_mut().unwrap();
+        for (index, relative_reference) in pipeline.iter().enumerate() {
+            if relative_reference.index_in_stations == index_in_stations {
+                return SymbolType::Variable { index: index as u16, variable_index: relative_reference.variable_index }
+            }
+        };
+        let index = pipeline.len() as u16;
+        let variable_index = self.program_metadata.add_relative_reference();
+        pipeline.push(RelativeReference { index_in_stations, variable_index });
+        SymbolType::Variable { index, variable_index }
+    }
+
     fn solve_relative_reference(&self, stations: &mut Vec<ResolvedNode>) {
-        for (index, relative_reference) in self.symbol_table.pipeline.iter().enumerate().rev() {
+        let pipeline = self.pipelines.last().unwrap();
+        for (index, relative_reference) in pipeline.iter().enumerate().rev() {
             stations.insert(
                 relative_reference.index_in_stations as usize + 1,
                 ResolvedNode { start: 0, end: 0,
@@ -322,7 +343,7 @@ impl Resolver {
         match kind {
             TypeExpression::Generic { arguments, .. } => {
                 let argument_kinds = arguments.into_iter().map(|argument| self.get_kind(argument)).collect::<Result<Vec<_>, _>>()?;
-                let index = self.symbol_table.add_generic_type(argument_kinds) as u16;
+                let index = self.program_metadata.add_generic_type(argument_kinds) as u16;
                 Ok(Kind::Array(index))
             },
             _ => unreachable!()

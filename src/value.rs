@@ -1,8 +1,8 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use crate::symbol_table::{GenericType, Structure};
 
 pub const BOOLEAN_SIZE: usize = 1;
 pub const FLOAT_SIZE: usize = 8;
@@ -253,6 +253,63 @@ impl Hash for Value {
             _ => unreachable!(),
         }
     }
+}
+
+#[derive(Debug, Hash, Eq, PartialEq)]
+pub struct FunctionSignature {
+    pub function_id: u32,
+    pub parameters_kind: Vec<Kind>,
+}
+
+#[derive(Debug, Copy, Clone)]
+pub struct Function {
+    pub signature_index: u32,
+    pub result: Kind,
+}
+
+#[derive(Debug, Clone)]
+pub struct FunctionInformation {
+    pub function_id: u32,
+    pub parameter_displays: Vec<KindDisplay>,
+    pub result_display: KindDisplay,
+}
+
+#[derive(Debug, Clone, Hash, Eq, PartialEq)]
+pub struct GenericType {
+    pub elements: Vec<Kind>
+}
+
+impl fmt::Display for FunctionInformation {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "(")?;
+        for (index, kind) in self.parameter_displays.iter().enumerate() {
+            if index > 0 {
+                write!(f, ", ")?;
+            }
+            write!(f, "{}", kind)?;
+        }
+        write!(f, "): {}", self.result_display)
+    }
+}
+
+#[derive(Debug)]
+pub struct Structure {
+    pub name: String,
+    pub field_kind_indices: HashMap<String, u8>,
+    pub field_kinds: Vec<Kind>,
+    pub fields_offset: Vec<u16>,
+}
+
+#[derive(Debug, Default)]
+pub struct GenericTypeInterner {
+    pub indices: HashMap<GenericType, usize>,
+    pub types: Vec<GenericType>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct RelativeReference {
+    pub index_in_stations: u16,
+    pub variable_index: u32,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]

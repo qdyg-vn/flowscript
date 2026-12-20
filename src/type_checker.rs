@@ -1,19 +1,19 @@
 use crate::builtins::{get_builtin, TypeCheck};
 use crate::error_handler::{Error, ErrorHandler, SemanticError, TypeError, TypeErrorType};
 use crate::node::{ResolvedType, TypedAST, TypedType, AST, ConditionBranch, ResolvedNode, TypedNode};
+use crate::program_metadata::ProgramMetadata;
 use crate::value::{Kind, Tag};
 use crate::reader::SourceCode;
-use crate::symbol_table::SymbolTable;
 
 pub struct TypeChecker {
     source_code: SourceCode,
     error_handler: ErrorHandler,
-    symbol_table: SymbolTable,
+    program_metadata: ProgramMetadata,
 }
 
 impl TypeChecker {
-    pub fn new(source_code: SourceCode, error_handler: ErrorHandler, symbol_table: SymbolTable) -> Self {
-        Self { source_code, error_handler, symbol_table }
+    pub fn new(source_code: SourceCode, error_handler: ErrorHandler, program_metadata: ProgramMetadata) -> Self {
+        Self { source_code, error_handler, program_metadata }
     }
 
     pub fn checker(mut self, ast: AST) -> (ErrorHandler, TypedAST) {
@@ -50,9 +50,9 @@ impl TypeChecker {
                 let arguments_kind: Vec<Kind> = typed_arguments.iter().map(|argument| self.find_node_kind(&argument.kind)).collect();
                 let mut result = Kind::Error;
                 if !arguments_kind.contains(&Kind::Error) {
-                    match self.symbol_table.find_function(operator, function_index, arguments_kind) {
+                    match self.program_metadata.find_function(operator, function_index, arguments_kind) {
                         Ok(function) => {
-                            function_index = function.index;
+                            function_index = function.signature_index;
                             result = function.result;
                         },
                         Err(errors) => self.error_handler.push_error(self.make_type_error(station.start, errors)),
@@ -62,7 +62,6 @@ impl TypeChecker {
             },
             ResolvedType::Pipeline(stations) => {
                 let mut typed_stations = Vec::with_capacity(stations.len());
-                self.symbol_table.pipeline.clear();
                 for station in stations {
                     let station = self.check(station, &typed_stations, expected_return_kind);
                     typed_stations.push(station)
@@ -70,34 +69,34 @@ impl TypeChecker {
                 TypedType::Pipeline(typed_stations)
             },
             ResolvedType::RelativeReference(x, y, variable_index) => {
-                let kind = self.symbol_table.all_variable[variable_index as usize];
+                let kind = self.program_metadata.get_variable_kind(variable_index as usize);
                 TypedType::RelativeReference(x, y, kind)
             },
             ResolvedType::StationCapture(index, variable_index) => {
                 let received_kind = self.find_node_kind(&typed_stations.last().unwrap().kind);
-                self.symbol_table.all_variable[variable_index as usize] = received_kind;
+                self.program_metadata.replace_variable_kind(variable_index as usize, received_kind);
                 TypedType::StationCapture(index, received_kind)
             },
             ResolvedType::Variable(index, variable_index) => {
-                let kind = self.symbol_table.all_variable[variable_index as usize];
+                let kind = self.program_metadata.get_variable_kind(variable_index as usize);
                 TypedType::Variable(index, kind)
             },
             ResolvedType::SoftAssignment(index, variable_index) => {
                 let received_kind = self.find_node_kind(&typed_stations.last().unwrap().kind);
-                self.symbol_table.all_variable[variable_index as usize] = received_kind;
+                self.program_metadata.replace_variable_kind(variable_index as usize, received_kind);
                 TypedType::Assignment(index, received_kind)
             },
             ResolvedType::Assignment(index, variable_index, expected_kind) => {
                 let found_kind = self.find_node_kind(&typed_stations.last().unwrap().kind);
-                self.symbol_table.all_variable[variable_index as usize] = expected_kind;
+                self.program_metadata.replace_variable_kind(variable_index as usize, expected_kind);
                 if found_kind != expected_kind && found_kind != Kind::Error {
-                    self.error_handler.push_error(self.make_type_error(station.start, TypeErrorType::AssignTypeMismatch { found_kind: self.symbol_table.get_kind_display(found_kind), expected_kind: self.symbol_table.get_kind_display(expected_kind) }))
+                    self.error_handler.push_error(self.make_type_error(station.start, TypeErrorType::AssignTypeMismatch { found_kind: self.program_metadata.get_kind_display(found_kind), expected_kind: self.program_metadata.get_kind_display(expected_kind) }))
                 }
                 TypedType::Assignment(index, expected_kind)
             }
             ResolvedType::DefineFunction { function_index, body, result } => {
                 if result != Kind::Nil && !body.nodes.iter().any(|node| matches!(node.kind, ResolvedType::Return(_))) {
-                    self.error_handler.push_error(self.make_type_error(station.start, TypeErrorType::TypeMismatch { expected_kind: self.symbol_table.get_kind_display(result), found_kind: self.symbol_table.get_kind_display(Kind::Nil) }))
+                    self.error_handler.push_error(self.make_type_error(station.start, TypeErrorType::TypeMismatch { expected_kind: self.program_metadata.get_kind_display(result), found_kind: self.program_metadata.get_kind_display(Kind::Nil) }))
                 }
                 let child_typed_stations = Vec::with_capacity(body.nodes.len());
                 TypedType::DefineFunction {
@@ -128,7 +127,7 @@ impl TypeChecker {
                 let value = self.check(*value, typed_stations, expected_return_kind);
                 let actual_return_kind = self.find_node_kind(&value.kind);
                 if actual_return_kind != expected_return_kind && actual_return_kind != Kind::Error {
-                    self.error_handler.push_error(self.make_type_error(station.start, TypeErrorType::TypeMismatch { expected_kind: self.symbol_table.get_kind_display(expected_return_kind), found_kind: self.symbol_table.get_kind_display(actual_return_kind) }))
+                    self.error_handler.push_error(self.make_type_error(station.start, TypeErrorType::TypeMismatch { expected_kind: self.program_metadata.get_kind_display(expected_return_kind), found_kind: self.program_metadata.get_kind_display(actual_return_kind) }))
                 }
                 TypedType::Return(Box::new(value))
             },
@@ -140,24 +139,24 @@ impl TypeChecker {
                 }
                 typed_elements.iter().for_each(|element| {
                     if let element_kind = self.find_node_kind(&element.kind) && expected_element_kind != element_kind {
-                        self.error_handler.push_error(self.make_type_error(station.start, TypeErrorType::TypeMismatch { expected_kind: self.symbol_table.get_kind_display(expected_element_kind), found_kind: self.symbol_table.get_kind_display(element_kind) }));
+                        self.error_handler.push_error(self.make_type_error(station.start, TypeErrorType::TypeMismatch { expected_kind: self.program_metadata.get_kind_display(expected_element_kind), found_kind: self.program_metadata.get_kind_display(element_kind) }));
                     }
                 });
-                let index = self.symbol_table.add_generic_type(vec![expected_element_kind]) as u16;
+                let index = self.program_metadata.add_generic_type(vec![expected_element_kind]) as u16;
                 TypedType::Array(typed_elements, Kind::Array(index))
             },
             ResolvedType::StructInstantiation { index, field_kind_indices, field_values } => {
                 let typed_field_values: Vec<TypedNode> = field_values.into_iter().map(|field_value| self.check(field_value, typed_stations, expected_return_kind)).collect();
                 let field_kinds: Vec<Kind> = typed_field_values.iter().map(|argument| self.find_node_kind(&argument.kind)).collect();
                 if !field_kinds.contains(&Kind::Error) {
-                    let error_types = self.symbol_table.check_struct_fields(index, &field_kind_indices, &field_kinds);
+                    let error_types = self.program_metadata.check_struct_fields(index, &field_kind_indices, &field_kinds);
                     let errors = error_types.into_iter().map(|error_type| self.make_type_error(station.start, error_type).into()).collect::<Vec<_>>();
                     self.error_handler.errors.extend(errors);
                 }
                 TypedType::StructInstantiation { field_kind_indices, field_values: typed_field_values, structure: Kind::Struct(index) }
             }
             ResolvedType::FieldAccess { struct_name, index, variable_index, fields_name } => {
-                let mut current_struct_index = match self.symbol_table.find_struct_index(&struct_name, variable_index) {
+                let mut current_struct_index = match self.program_metadata.find_struct_index(&struct_name, variable_index) {
                     Ok(index) => index,
                     Err(error_type) => {
                         self.error_handler.push_error(self.make_type_error(station.start, error_type));
@@ -169,7 +168,7 @@ impl TypeChecker {
                 let mut fields_offset = Vec::new();
                 let mut field_kind = Kind::Undefined;
                 for (index, field_name) in fields_name.iter().enumerate() {
-                    let field_index = match self.symbol_table.find_field_index(&struct_name, current_struct_index, field_name) {
+                    let field_index = match self.program_metadata.find_field_index(&struct_name, current_struct_index, field_name) {
                         Ok(index) => index,
                         Err(error_type) => {
                             let (line, column) = self.source_code.find_line_column(station.start);
@@ -179,9 +178,9 @@ impl TypeChecker {
                             }}
                         }
                     };
-                    let field_offset = self.symbol_table.get_field_offset(current_struct_index, field_index);
+                    let field_offset = self.program_metadata.get_field_offset(current_struct_index, field_index);
                     fields_offset.push(field_offset);
-                    field_kind = self.symbol_table.get_field_kind(current_struct_index, field_index);
+                    field_kind = self.program_metadata.get_field_kind(current_struct_index, field_index);
                     if let Kind::Struct(next_struct_index) = field_kind {
                         current_struct_index = next_struct_index;
                     } else if index != fields_name.len() - 1 { // if not last field access
@@ -201,7 +200,7 @@ impl TypeChecker {
         let mut errors = Vec::with_capacity(arguments_kind.len());
         let mut correct_parameters = 0;
         if let TypeCheck::Custom(type_check) = function.type_check {
-            return match type_check(&self.symbol_table.structures, &self.symbol_table.generic_types, &arguments_kind) {
+            return match type_check(&self.program_metadata.structures, &self.program_metadata.generic_types.types, &arguments_kind) {
                 Ok(kind) => Ok(kind),
                 Err(error) => { errors.push(self.make_type_error(start, error).into()); Err(errors) },
             }
@@ -234,7 +233,7 @@ impl TypeChecker {
             }
         }
         if correct_parameters == 0 {
-            let argument_displays = arguments_kind.into_iter().map(|argument| self.symbol_table.get_kind_display(argument)).collect();
+            let argument_displays = arguments_kind.into_iter().map(|argument| self.program_metadata.get_kind_display(argument)).collect();
             Err(vec![self.make_type_error(start, TypeErrorType::NoBuiltinFunctionFound { arguments: argument_displays, function: get_builtin(function_index) }).into()])
         } else {
             Err(errors)
