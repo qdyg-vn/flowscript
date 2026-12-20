@@ -172,8 +172,6 @@ impl Lexer {
             "true" => Some(Token::new(start, end, TokenType::Boolean(true))),
             "false" => Some(Token::new(start, end, TokenType::Boolean(false))),
             "nil" => Some(Token::new(start, end, TokenType::Nil)),
-            "do" => Some(Token::new(start, end, TokenType::Do)),
-            "end" => Some(Token::new(start, end, TokenType::End)),
             "struct" => Some(Token::new(start, end, TokenType::Struct)),
             "=" => Some(Token::new(start, end, TokenType::Equal)),
             _ => Some(Token::new(start, end, TokenType::Identifier(value.to_owned()))),

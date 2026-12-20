@@ -8,7 +8,7 @@ macro = identifier, '!';
 
 identifier = ( letter | '_' | '+' | '-' | '*' | '/' | '>' | '<' | '=' | '?' | '!' ), { letter | '_' | '+' | '-' | '*' | '/' | '>' | '<' | '=' | '?' | '!' | digit }, ( letter | '_' | '+' | '-' | '*' | '/' | '>' | '<' | '=' | '?' | digit );
 
-define_function = 'fun', identifier, '(', { parameter }, ')', 'do', stations, 'end';
+define_function = 'fun', identifier, '(', { parameter }, ')', '{', stations, '}';
 
 condition = 'if', '(', function, ')', '{', stations, '}';
 

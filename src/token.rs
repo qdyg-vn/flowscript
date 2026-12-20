@@ -38,8 +38,6 @@ pub enum TokenType {
     LeftBracket,
     RightBracket,
     Colon,
-    Do,
-    End,
     Struct,
     Equal,
     Dot,

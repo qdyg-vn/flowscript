@@ -274,14 +274,14 @@ impl Parser {
 
     fn parse_function_body(&mut self, start: usize) -> Option<Vec<Node>> {
         match self.peek() {
-            Some(Token { kind: TokenType::Do, .. }) => { self.advance(1); },
+            Some(Token { kind: TokenType::LeftBrace, .. }) => { self.advance(1); },
             Some(_) => self.error_pusher(start, SyntaxErrorType::MissingDoKeyword),
             None => self.error_pusher(start, SyntaxErrorType::MissingFunctionBody),
         };
         let mut body = Vec::new();
         loop {
             match self.advance(1) {
-                Some(Token { kind: TokenType::End, .. }) => break,
+                Some(Token { kind: TokenType::RightBrace, .. }) => break,
                 Some(argument) => if let Some(pipeline) = self.parse_pipeline(argument) {
                     body.push(pipeline);
                 },

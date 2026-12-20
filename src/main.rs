@@ -11,6 +11,7 @@ use flowscript::constants_pool::ConstantsPool;
 use flowscript::emitter::Emitter;
 use flowscript::memory::Memory;
 use flowscript::assembler::Assembler;
+use flowscript::program_metadata::ProgramMetadata;
 use flowscript::virmac::VirMac;
 
 fn main() {
@@ -46,12 +47,13 @@ fn run(source_code: SourceCode) {
     let (tokens, source_code, error_handler) = lexer.lexing();
     let parser = Parser::new(tokens, source_code, error_handler);
     let (nodes, source_code, error_handler) = parser.parse();
+    let program_metadata = ProgramMetadata::default();
     let symbol_table = SymbolTable::with_builtins();
-    let resolver = Resolver::new(source_code, error_handler, symbol_table);
+    let resolver = Resolver::new(source_code, error_handler, symbol_table, program_metadata);
     let resolver_output = resolver.resolve(nodes);
     let optimizer = Optimizer::new(resolver_output.error_handler);
     let (ast, error_handler) = optimizer.optimizer(resolver_output.ast);
-    let type_checker = TypeChecker::new(resolver_output.source_code, error_handler, resolver_output.symbol_table);
+    let type_checker = TypeChecker::new(resolver_output.source_code, error_handler, resolver_output.program_metadata);
     let (error_handler, typed_ast) = type_checker.checker(ast);
     let constants_pool = ConstantsPool::new(resolver_output.total_define_function_count as usize);
     let emitter = Emitter::new(constants_pool);
