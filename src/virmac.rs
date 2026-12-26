@@ -23,6 +23,14 @@ struct CallFrame {
     reference_pointer: usize,
 }
 
+struct Function {
+    signature_index: usize,
+    end: usize,
+    variables_count: u16,
+    arity: u8,
+    max_relative_reference: u8,
+}
+
 #[derive(Default)]
 pub struct VirMac {
     memory: Memory,
@@ -41,14 +49,14 @@ impl VirMac {
 
     pub fn execute(&mut self) -> Vec<LightValue> {
         let mut stack = vec![LightValue::Nil; 1024];
-        let (function_index, length, variables_count, _arity, max_relative_reference) = self.get_function(self.main_function_index);
+        let function = self.get_function(self.main_function_index);
         let mut frames = Vec::with_capacity(1024);
         frames.push(CallFrame {
-            instruction_position: function_index,
-            end_instruction: function_index + length,
-            stack_position: variables_count as usize + max_relative_reference as usize,
+            instruction_position: function.signature_index,
+            end_instruction: function.end,
+            stack_position: function.variables_count as usize + function.max_relative_reference as usize,
             base_pointer: 0,
-            reference_pointer: variables_count as usize,
+            reference_pointer: function.variables_count as usize,
         });
         while let Some(frame) = frames.last_mut() {
             if frame.instruction_position == frame.end_instruction {
@@ -57,13 +65,13 @@ impl VirMac {
             }
             match self.dispatch_instruction(frame, &mut stack) {
                 Some(FrameInstruction::New(start_index)) => {
-                    let (function_index, length, variables_count, arity, max_relative_reference) = self.get_function(start_index);
+                    let function = self.get_function(start_index);
                     let new_frame = CallFrame {
-                        instruction_position: function_index,
-                        end_instruction: function_index + length,
-                        stack_position: frame.stack_position + variables_count as usize + max_relative_reference as usize,
-                        base_pointer: frame.stack_position - arity as usize,
-                        reference_pointer: frame.stack_position + variables_count as usize,
+                        instruction_position: function.signature_index,
+                        end_instruction: function.end,
+                        stack_position: frame.stack_position + function.variables_count as usize + function.max_relative_reference as usize,
+                        base_pointer: frame.stack_position - function.arity as usize,
+                        reference_pointer: frame.stack_position + function.variables_count as usize,
                     };
                     frames.push(new_frame);
                 }
@@ -309,12 +317,16 @@ impl VirMac {
         }
     }
 
-    fn get_function(&self, start: usize) -> (usize, usize, u16, u8, u8) {
+    fn get_function(&self, mut start: usize) -> Function {
         let length = usize::from_le_bytes(self.memory.functions[start..start + LENGTH_SIZE].try_into().unwrap());
-        let variables_count = u16::from_le_bytes([self.memory.functions[start + 8], self.memory.functions[start + 9]]);
-        let arity = self.memory.functions[start + 10];
-        let max_relative_reference = self.memory.functions[start + 11];
-        (start + 12, length, variables_count, arity, max_relative_reference)
+        start += LENGTH_SIZE;
+        let variables_count = u16::from_le_bytes([self.memory.functions[start], self.memory.functions[start + 1]]);
+        start += 2;
+        let arity = self.memory.functions[start];
+        start += 1;
+        let max_relative_reference = self.memory.functions[start];
+        start += 1;
+        Function { signature_index: start, end: start + length, variables_count, arity, max_relative_reference }
     }
 
     fn get_string_in_permanent_space(&self, start: usize) -> String {
