@@ -4,11 +4,13 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-pub const BOOLEAN_SIZE: usize = 1;
-pub const FLOAT_SIZE: usize = 8;
-pub const INTEGER_SIZE: usize = 8;
-pub const INDEX_SIZE: usize = 4;
+pub const BOOLEAN_SIZE: usize = size_of::<bool>();
+pub const FLOAT_SIZE: usize = size_of::<f64>();
+pub const INTEGER_SIZE: usize = size_of::<i64>();
+pub const INDEX_SIZE: usize = size_of::<usize>();
+pub const LENGTH_SIZE: usize = INDEX_SIZE;
 pub const NIL_SIZE: usize = 0;
+pub const TAG_SIZE: usize = 1;
 
 pub type KindDisplay = String;
 
@@ -46,9 +48,17 @@ pub enum Tag {
     ArrayPointer,
     Struct,
     StructPointer,
+    Forwarded,
 }
 
 impl Tag {
+    pub const BOOLEAN_SIZE: usize = TAG_SIZE + BOOLEAN_SIZE;
+    pub const NIL_SIZE: usize = TAG_SIZE;
+    pub const FLOAT_SIZE: usize = TAG_SIZE + FLOAT_SIZE;
+    pub const INTEGER_SIZE: usize = TAG_SIZE + INTEGER_SIZE;
+    pub const STRING_POINTER_SIZE: usize = TAG_SIZE + INDEX_SIZE;
+    pub const ARRAY_POINTER_SIZE: usize = TAG_SIZE + INDEX_SIZE;
+    pub const STRUCT_POINTER_SIZE: usize = TAG_SIZE + INDEX_SIZE;
     pub const NIL: u8 = Self::Nil as u8;
     pub const BOOLEAN: u8 = Self::Boolean as u8;
     pub const INTEGER: u8 = Self::Integer as u8;
@@ -115,12 +125,12 @@ impl Kind {
 
     pub fn size(&self) -> u16 {
         match self {
-            Self::Boolean => LightValue::BOOLEAN_SIZE as u16,
-            Self::Float => LightValue::FLOAT_SIZE as u16,
-            Self::Integer => LightValue::INTEGER_SIZE as u16,
-            Self::String => LightValue::STRING_POINTER_SIZE as u16,
-            Self::Array(_) => LightValue::ARRAY_POINTER_SIZE as u16,
-            Self::Struct(_) => LightValue::STRUCT_POINTER_SIZE as u16,
+            Self::Boolean => Tag::BOOLEAN_SIZE as u16,
+            Self::Float => Tag::FLOAT_SIZE as u16,
+            Self::Integer => Tag::INTEGER_SIZE as u16,
+            Self::String => Tag::STRING_POINTER_SIZE as u16,
+            Self::Array(_) => Tag::ARRAY_POINTER_SIZE as u16,
+            Self::Struct(_) => Tag::STRUCT_POINTER_SIZE as u16,
             _ => unreachable!(),
         }
     }
@@ -158,20 +168,13 @@ pub enum LightValue {
     Nil,
     Float(f64),
     Integer(i64),
-    StringPointer(u32),
-    StringHeapPointer(u32),
-    ArrayPointer(u32),
-    StructPointer(u32),
+    StringPointer(usize),
+    StringHeapPointer(usize),
+    ArrayPointer(usize),
+    StructPointer(usize),
 }
 
 impl LightValue {
-    pub const BOOLEAN_SIZE: usize = 1 + 1;
-    pub const NIL_SIZE: usize = 1;
-    pub const FLOAT_SIZE: usize = 1 + 8;
-    pub const INTEGER_SIZE: usize = 1 + 8;
-    pub const STRING_POINTER_SIZE: usize = 1 + 4;
-    pub const ARRAY_POINTER_SIZE: usize = 1 + 4;
-    pub const STRUCT_POINTER_SIZE: usize = 1 + 4;
     pub fn get_kind(&self) -> Kind {
         match self {
             Self::Nil => Kind::Nil,
@@ -257,19 +260,19 @@ impl Hash for Value {
 
 #[derive(Debug, Hash, Eq, PartialEq)]
 pub struct FunctionSignature {
-    pub function_id: u32,
+    pub function_id: usize,
     pub parameters_kind: Vec<Kind>,
 }
 
 #[derive(Debug, Copy, Clone)]
 pub struct Function {
-    pub signature_index: u32,
+    pub signature_index: usize,
     pub result: Kind,
 }
 
 #[derive(Debug, Clone)]
 pub struct FunctionInformation {
-    pub function_id: u32,
+    pub function_id: usize,
     pub parameter_displays: Vec<KindDisplay>,
     pub result_display: KindDisplay,
 }

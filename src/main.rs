@@ -53,9 +53,9 @@ fn run(source_code: SourceCode) {
     let resolver_output = resolver.resolve(nodes);
     let optimizer = Optimizer::new(resolver_output.error_handler);
     let (ast, error_handler) = optimizer.optimizer(resolver_output.ast);
+    let constants_pool = ConstantsPool::new(resolver_output.program_metadata.get_functions_length());
     let type_checker = TypeChecker::new(resolver_output.source_code, error_handler, resolver_output.program_metadata);
     let (error_handler, typed_ast) = type_checker.checker(ast);
-    let constants_pool = ConstantsPool::new(resolver_output.total_define_function_count as usize);
     let emitter = Emitter::new(constants_pool);
     let constants_pool = emitter.emit(typed_ast);
     let asm = Assembler::new(memory, constants_pool);

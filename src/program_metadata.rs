@@ -13,6 +13,8 @@ pub struct ProgramMetadata {
 }
 
 impl ProgramMetadata {
+    pub fn get_functions_length(&self) -> usize { self.functions.len() }
+
     pub fn push_variable(&mut self, variable: Kind) -> u32 {
         let index = self.variables.len() as u32;
         self.variables.push(variable);
@@ -41,8 +43,8 @@ impl ProgramMetadata {
         index
     }
 
-    pub fn add_function(&mut self, existing_function_id: Option<u32>, parameters_kind: Vec<Kind>, result: Kind) -> Result<Option<u32>, SemanticErrorType> {
-        let signature_index = self.functions.len() as u32;
+    pub fn add_function(&mut self, existing_function_id: Option<usize>, parameters_kind: Vec<Kind>, result: Kind) -> Result<Option<usize>, SemanticErrorType> {
+        let signature_index = self.functions.len();
         let function_id = existing_function_id.unwrap_or(signature_index);
         let parameter_displays = parameters_kind.iter().map(|&kind| self.get_kind_display(kind)).collect();
         let result_display = self.get_kind_display(result);
@@ -134,7 +136,7 @@ impl ProgramMetadata {
         errors
     }
 
-    pub fn find_function(&self, name: String, id: u32, parameters_kind: Vec<Kind>) -> Result<Function, TypeErrorType> {
+    pub fn find_function(&self, name: String, id: usize, parameters_kind: Vec<Kind>) -> Result<Function, TypeErrorType> {
         let function = FunctionSignature { function_id: id, parameters_kind: parameters_kind.clone() };
         match self.functions.get(&function) {
             Some(function_index) => Ok(*function_index),

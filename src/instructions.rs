@@ -3,7 +3,7 @@ use crate::value::{Kind, LightValue, BOOLEAN_SIZE, NIL_SIZE, FLOAT_SIZE, INTEGER
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bytecode {
-    Call, // u32: offset from base pointer
+    Call, // usize: offset from base pointer
     BuiltinCall, // u16: index in builtin table, u16: arity
     Load, // u8: kind, bool/f64/i64/u32: value
     LoadVariable, // u16: offset from base pointer
@@ -27,7 +27,7 @@ pub enum Bytecode {
 
 impl Bytecode {
     pub const CALL: u8 = Self::Call as u8;
-    pub const CALL_SIZE: usize = 1 + 4;
+    pub const CALL_SIZE: usize = 1 + INDEX_SIZE;
     pub const BUILTIN_CALL: u8 = Self::BuiltinCall as u8;
     pub const BUILTIN_CALL_SIZE: usize = 1 + 2 + 2;
     pub const LOAD: u8 = Self::Load as u8;
@@ -70,7 +70,7 @@ impl Bytecode {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum Instruction {
-    Call(u32),
+    Call(usize),
     BuiltinCall(u16, u16),
     Load(LightValue),
     HeavyLoad(u32, Kind),

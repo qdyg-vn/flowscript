@@ -1,14 +1,14 @@
 use crate::instructions::{Bytecode, Instruction};
 use crate::memory::Memory;
 use crate::constants_pool::ConstantsPool;
-use crate::value::{LightValue, Value};
+use crate::value::{LightValue, Value, LENGTH_SIZE, INDEX_SIZE};
 use crate::virmac::VMConfig;
 
 #[derive(Default)]
 pub struct Assembler {
     memory: Memory,
     constants_pool: ConstantsPool,
-    heavy_constants_offset: Vec<u32>,
+    heavy_constants_offset: Vec<usize>,
 }
 
 impl Assembler {
@@ -22,8 +22,7 @@ impl Assembler {
 
     pub fn assemble_map(mut self) -> VMConfig {
         self.assemble_heavy_constants();
-        let a = self.assemble_function();
-        let main_function_index = *a.last().unwrap() as usize;
+        let main_function_index = *self.assemble_function().last().unwrap();
         VMConfig {
             memory: self.memory,
             main_function_index
@@ -34,7 +33,7 @@ impl Assembler {
         for constant in std::mem::take(&mut self.constants_pool.heavy_constants) {
             match constant {
                 Value::String(string) => {
-                    self.heavy_constants_offset.push(self.memory.permanent_space.len() as u32);
+                    self.heavy_constants_offset.push(self.memory.permanent_space.len());
                     let string_bytes = string.into_bytes();
                     self.memory.permanent_space.extend_from_slice(&string_bytes.len().to_le_bytes());
                     self.memory.permanent_space.extend_from_slice(&string_bytes)
@@ -44,31 +43,30 @@ impl Assembler {
         };
     }
 
-    fn assemble_function(&mut self) -> Vec<u32> {
+    fn assemble_function(&mut self) -> Vec<usize> {
         let mut function_offsets = Vec::new();
         let mut call_instructions_position = Vec::new();
         for function in std::mem::take(&mut self.constants_pool.functions) {
-            function_offsets.push(self.memory.functions.len() as u32);
+            function_offsets.push(self.memory.functions.len());
             let variables_count_length = 2;
             let arity_length = 1;
             let max_relative_reference_length = 1;
-            let length_length = 8;
-            let mut byte_position = self.memory.functions.len() + variables_count_length + arity_length + max_relative_reference_length + length_length;
+            let mut byte_position = self.memory.functions.len() + variables_count_length + arity_length + max_relative_reference_length + LENGTH_SIZE;
             let mut byte_chunk = function.variables_count.to_le_bytes().to_vec();
             byte_chunk.extend_from_slice(&[function.arity, function.max_relative_reference]);
-            self.assemble_instruction(function.instructions, &mut byte_position, &mut byte_chunk, &mut call_instructions_position);
+            self.assemble_instruction(&function.instructions, &mut byte_position, &mut byte_chunk, &mut call_instructions_position);
             self.memory.functions.extend_from_slice(&(byte_chunk.len() - variables_count_length - arity_length - max_relative_reference_length).to_le_bytes());
             self.memory.functions.extend_from_slice(&byte_chunk)
         };
         for position in call_instructions_position {
-            let function_index = u32::from_le_bytes(self.memory.functions[position as usize + 1..=position as usize + 4].try_into().unwrap());
-            let function_offset = function_offsets[function_index as usize].to_le_bytes();
-            self.memory.functions[position as usize + 1..=position as usize + 4].copy_from_slice(&function_offset);
+            let function_index = usize::from_le_bytes(self.memory.functions[position + 1..=position + INDEX_SIZE].try_into().unwrap());
+            let function_offset = function_offsets[function_index].to_le_bytes();
+            self.memory.functions[position + 1..=position + INDEX_SIZE].copy_from_slice(&function_offset);
         }
         function_offsets
     }
 
-    fn assemble_instruction(&mut self, instructions: Vec<Instruction>, byte_position: &mut usize, byte_chunk: &mut Vec<u8>, call_instructions_position: &mut Vec<u32>) {
+    fn assemble_instruction(&mut self, instructions: &[Instruction], byte_position: &mut usize, byte_chunk: &mut Vec<u8>, call_instructions_position: &mut Vec<usize>) {
         let chunk_size = instructions.len();
         let mut position = 0;
         while position < chunk_size {
@@ -96,7 +94,7 @@ impl Assembler {
                     byte_chunk.extend_from_slice(&arity.to_le_bytes());
                 },
                 Instruction::Call(index) => {
-                    call_instructions_position.push(*byte_position as u32);
+                    call_instructions_position.push(*byte_position);
                     byte_chunk.push(Bytecode::Call as u8);
                     byte_chunk.extend_from_slice(&index.to_le_bytes());
                 },

@@ -12,9 +12,6 @@ pub struct ResolverOutput {
     pub error_handler: ErrorHandler,
     pub program_metadata: ProgramMetadata,
     pub ast: AST,
-    pub total_define_function_count: u32,
-    pub main_define_function_count: u32,
-    pub main_variables_count: u16,
 }
 
 #[derive(Debug, Clone)]
@@ -33,24 +30,27 @@ pub struct Resolver {
     error_handler: ErrorHandler,
     symbol_table: SymbolTable,
     program_metadata: ProgramMetadata,
-    total_define_function_count: u32,
     pipelines: Vec<Vec<RelativeReference>>,
 }
 impl Resolver {
     pub fn new(source_code: SourceCode, error_handler: ErrorHandler, symbol_table: SymbolTable, program_metadata: ProgramMetadata) -> Self {
-        Self { source_code, error_handler, symbol_table, program_metadata, total_define_function_count: 0, pipelines: vec![] }
+        Self { source_code, error_handler, symbol_table, program_metadata, pipelines: vec![] }
     }
 
     pub fn resolve(mut self, nodes: Vec<Node>) -> ResolverOutput {
         let mut ast = AST { nodes: Vec::with_capacity(nodes.len()), .. AST::default() };
-        let main_define_function_count = self.collect_declarations(&nodes);
+        self.collect_declarations(&nodes);
         ast.nodes = self.solve(nodes, &mut ast, &mut PipelineContext::NotInPipeline);
         if !self.error_handler.errors.is_empty() { self.error_handler.report_exit() }
-        ResolverOutput { source_code: self.source_code, error_handler: self.error_handler, program_metadata: self.program_metadata, main_variables_count: ast.variables_count, ast, total_define_function_count: self.total_define_function_count, main_define_function_count }
+        ResolverOutput {
+            source_code: self.source_code,
+            error_handler: self.error_handler,
+            program_metadata: self.program_metadata,
+            ast,
+        }
     }
 
-    fn collect_declarations(&mut self, stations: &Vec<Node>) -> u32 {
-        let mut define_function_count = 0;
+    fn collect_declarations(&mut self, stations: &Vec<Node>) {
         for station in stations {
             match &station.kind {
                 NodeType::Pipeline(stations) => { self.collect_declarations(stations); },
@@ -65,7 +65,6 @@ impl Resolver {
                     if let Some(error_type) = self.symbol_table.add_function(&mut self.program_metadata, operator, parameters_kind, result) {
                         self.semantic_error_pusher(station.start, error_type);
                     }
-                    define_function_count += 1;
                 },
                 NodeType::Condition { branches, final_branch } => {
                     for branch in branches {
@@ -96,7 +95,6 @@ impl Resolver {
                 _ => {}
             }
         }
-        define_function_count
     }
 
     fn solve(&mut self, stations: Vec<Node>, ast: &mut AST, pipeline_context: &mut PipelineContext) -> Vec<ResolvedNode> {
@@ -179,7 +177,6 @@ impl Resolver {
             },
             NodeType::DefineFunction { operator, parameters, body, result_name: result_kind_name } => {
                 let mut child_ast = AST { nodes: Vec::with_capacity(body.len()), .. AST::default() };
-                self.total_define_function_count += 1;
                 self.symbol_table.new_scope();
                 let errors_before = self.error_handler.errors.len();
                 let parameters_kind = self.collect_parameter_kind(parameters, &mut child_ast, station.start);

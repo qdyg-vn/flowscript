@@ -98,7 +98,7 @@ pub enum ResolvedType {
     Call {
         operator: String,
         arguments: Vec<ResolvedNode>,
-        function_index: u32,
+        function_index: usize,
     },
     Pipeline(Vec<ResolvedNode>),
     RelativeReference(u16, u16, u32),
@@ -107,7 +107,7 @@ pub enum ResolvedType {
     SoftAssignment(u16, u32),
     Assignment(u16, u32, Kind),
     DefineFunction {
-        function_index: u32,
+        function_index: usize,
         body: AST,
         result: Kind,
     },
@@ -147,7 +147,7 @@ pub enum TypedType {
         result: Kind,
     },
     Call {
-        function_index: u32,
+        function_index: usize,
         arguments: Vec<TypedNode>,
         result: Kind,
     },
@@ -157,7 +157,7 @@ pub enum TypedType {
     Assignment(u16, Kind),
     StationCapture(u16, Kind),
     DefineFunction {
-        function_index: u32,
+        function_index: usize,
         body: TypedAST,
         result: Kind,
     },

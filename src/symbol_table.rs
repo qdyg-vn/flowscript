@@ -17,7 +17,7 @@ pub enum SymbolType {
         index: u16,
         variable_index: u32,
     },
-    Function(u32),
+    Function(usize),
     Structure(u16),
     Builtin(u16),
 }
