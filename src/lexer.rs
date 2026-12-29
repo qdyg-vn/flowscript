@@ -18,7 +18,7 @@ impl Lexer {
     }
 
     fn peek(&self, steps: usize) -> Option<u8> {
-        self.source_code.bytes.get(self.position + steps).cloned()
+        self.source_code.bytes.get(self.position + steps).copied()
     }
 
     fn advance(&mut self, steps: usize) -> Option<u8> {

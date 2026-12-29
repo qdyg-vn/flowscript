@@ -134,7 +134,7 @@ impl Resolver {
                     PipelineContext::InPipeline { station_index } => &mut PipelineContext::InStation { station_index: *station_index },
                     anything_else => anything_else
                 };
-                match self.symbol_table.resolve(&operator) {
+                match self.symbol_table.resolve_function(&operator) {
                     Ok(SymbolType::Builtin(index)) => ResolvedType::BuiltinCall { index, arguments: self.solve(arguments, ast, station_context) },
                     Ok(SymbolType::Function(function_index)) => {
                         let arguments = self.solve(arguments, ast, station_context);
@@ -169,7 +169,7 @@ impl Resolver {
                 }
             }
             NodeType::Variable(name) => {
-                match self.symbol_table.resolve(&name) {
+                match self.symbol_table.resolve_variable(&name) {
                     Ok(SymbolType::Variable { index, variable_index }) => ResolvedType::Variable(index, variable_index),
                     Err(error_type) => { self.semantic_error_pusher(station.start, error_type); return; },
                     _ => { self.semantic_error_pusher(station.start, SemanticErrorType::UndefinedIdentifier(name)); return; },
@@ -187,7 +187,7 @@ impl Resolver {
                 if self.error_handler.errors.len() > errors_before {
                     return;
                 }
-                let Ok(SymbolType::Function(function_id)) = self.symbol_table.resolve(&operator) else { return; };
+                let Ok(SymbolType::Function(function_id)) = self.symbol_table.resolve_function(&operator) else { return; };
                 let function = self.program_metadata.find_function(operator, function_id, parameters_kind).unwrap();
                 let result = match self.get_kind(result_kind_name) {
                     Ok(kind) => kind,
@@ -252,7 +252,7 @@ impl Resolver {
                 }
             },
             NodeType::FieldAccess { name, fields_name } => {
-                match self.symbol_table.resolve(&name) {
+                match self.symbol_table.resolve_variable(&name) {
                     Ok(SymbolType::Variable { index, variable_index }) => ResolvedType::FieldAccess { index, variable_index, struct_name: name, fields_name },
                     Ok(_) => { self.type_error_pusher(station.start, TypeErrorType::NotAStruct(name)); return; },
                     Err(error_type) => { self.semantic_error_pusher(station.start, error_type); return; },
@@ -348,12 +348,8 @@ impl Resolver {
     }
 
     fn semantic_error_pusher(&mut self, start: usize, kind: SemanticErrorType) {
-        self.error_handler.push_error(self.make_semantic_error(start, kind))
-    }
-
-    fn make_semantic_error(&self, start: usize, kind: SemanticErrorType) -> Error {
         let (line, column) = self.source_code.find_line_column(start);
-        SemanticError { line, column, kind }.into()
+        self.error_handler.push_error(SemanticError { line, column, kind })
     }
 
     fn type_error_pusher(&mut self, start: usize, kind: TypeErrorType) {

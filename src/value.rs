@@ -48,7 +48,6 @@ pub enum Tag {
     ArrayPointer,
     Struct,
     StructPointer,
-    Forwarded,
 }
 
 impl Tag {

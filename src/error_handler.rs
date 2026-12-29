@@ -281,7 +281,7 @@ pub enum SemanticErrorType {
 impl fmt::Display for SemanticErrorType {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::UndefinedIdentifier(name) => write!(formatter, "Cannot find {} in symbol table", name),
+            Self::UndefinedIdentifier(name) => write!(formatter, "Cannot find {} in this scope", name),
             Self::DuplicateParameter(name) => write!(formatter, "Identifier '{}' is bound more than once", name),
             Self::NegativeXCoordinate(x) => write!(formatter, "x must be positive when y is zero: {}", x),
             Self::MissingStation(x) => write!(formatter, "There is no station at position {}", x),

@@ -49,7 +49,6 @@ impl SymbolTable {
     }
 
     pub fn add_variable(&mut self, program_metadata: &mut ProgramMetadata, variable: String, kind: Kind) -> Result<SymbolType, SymbolType> {
-        let scope = self.scopes.len() as u16 - 1;
         let last_scope = self.scopes.last_mut().unwrap();
         if let Some(&symbol) = last_scope.values.get(&variable) && matches!(symbol, SymbolType::Variable { .. }) {
             return Err(symbol)
@@ -91,7 +90,14 @@ impl SymbolTable {
         }
     }
 
-    pub fn resolve(&self, name: &str) -> Result<SymbolType, SemanticErrorType> {
+    pub fn resolve_variable(&self, name: &str) -> Result<SymbolType, SemanticErrorType> {
+        if let Some(symbol) = self.scopes.last().unwrap().values.get(name) {
+            return Ok(*symbol)
+        }
+        Err(SemanticErrorType::UndefinedIdentifier(name.into()))
+    }
+
+    pub fn resolve_function(&self, name: &str) -> Result<SymbolType, SemanticErrorType> {
         for scope in self.scopes.iter().rev() {
             if let Some(symbol) = scope.values.get(name) {
                 return Ok(*symbol)
